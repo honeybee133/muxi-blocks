@@ -1,0 +1,31 @@
+主界面与响应式
+  saved 01-gameplay.png
+  saved 08-desktop.png
+  saved 09-mobile-small.png
+玩法说明
+  saved 02-tutorial.png
+消线演出
+  saved 03-drag-preview.png
+  saved 04-combo-clear.png
+结算
+  saved 05-new-record.png
+菜单与木色
+  saved 06-menu-tones.png
+触屏拖动
+  saved 07-touch-drag.png
+开门红
+  saved 10-opening-bonus.png
+随机开局
+  saved 17-random-opening.png
+形状更丰富
+  saved 18-shape-variety.png
+分级消除
+  saved 11-clear-1-line.png
+  saved 12-clear-2-lines.png
+  saved 13-clear-3-lines.png
+  saved 14-clear-4-lines.png
+半格吸附
+  saved 15-half-cell-snap.png
+半格吸附：压到占用格不跳位
+  saved 16-half-cell-blocked.png
+截图已输出到 /root/workspace/muxi-blocks/docs/screenshots

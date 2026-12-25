@@ -1,0 +1,83 @@
+木息方块 v1.8.0 Android APK 构建验证
+日期：2026-12-26T01:05:36+08:00
+
+== 文件 ==
+-rw-------. 1 root root 90511 Dec 26 01:04 release/muxi-blocks-v1.8.0.apk
+a4e9488c3cd5b81acd2b09d751a0f092bdf4adb4f44d4e2a92ab0f95d8fa2ede  release/muxi-blocks-v1.8.0.apk
+
+== aapt2 dump badging ==
+package: name='com.muxiblocks.game' versionCode='10800' versionName='1.8.0' platformBuildVersionName='14' platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'
+minSdkVersion:'26'
+targetSdkVersion:'34'
+uses-permission: name='android.permission.VIBRATE'
+application-label:'木息方块'
+application-icon-160:'res/BW.xml'
+application-icon-65534:'res/BW.xml'
+application: label='木息方块' icon='res/BW.xml'
+launchable-activity: name='com.muxiblocks.game.MainActivity'  label='' icon=''
+feature-group: label=''
+  uses-feature: name='android.hardware.faketouch'
+  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
+  uses-feature: name='android.hardware.screen.portrait'
+  uses-implied-feature: name='android.hardware.screen.portrait' reason='one or more activities have specified a portrait orientation'
+main
+supports-screens: 'small' 'normal' 'large' 'xlarge'
+supports-any-density: 'true'
+locales: '--_--'
+densities: '160' '65534'
+
+== permissions ==
+package: com.muxiblocks.game
+uses-permission: name='android.permission.VIBRATE'
+
+== apksigner verify ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=Muxi Blocks, OU=Game, O=Muxi, L=Local, ST=Local, C=CN
+Signer #1 certificate SHA-256 digest: 6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8
+Signer #1 certificate SHA-1 digest: 6694d22afe227ef08dcf95f7f289a3dce2b3dea0
+Signer #1 certificate MD5 digest: db6a231ce5387fb6d6d04416691d62fb
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 026849e1a654df1095a0e659abb6d13411abf87c867e54dc211593dc4e38e674
+Signer #1 public key SHA-1 digest: a98d839554df154327b2b1b7b688ba6df4815286
+Signer #1 public key MD5 digest: 36b3f4ad3f8b7272723fea96187c0b77
+
+== 内嵌游戏与 dist 一致性 ==
+APK assets/index.html: 0602a7f12ea197788bc816c2c845c66abbb66529a5d288c8e518430ab3188a1b  -
+game/dist/index.html: 0602a7f12ea197788bc816c2c845c66abbb66529a5d288c8e518430ab3188a1b  game/dist/index.html
+
+== APK 内容 ==
+Archive:  release/muxi-blocks-v1.8.0.apk
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+       56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
+       46  1981-01-01 01:01   META-INF/version-control-info.textproto
+     7104  1981-01-01 01:01   classes.dex
+   185910  1981-01-01 01:01   assets/index.html
+     2560  1981-01-01 01:01   AndroidManifest.xml
+      448  1981-01-01 01:01   res/0K.xml
+      448  1981-01-01 01:01   res/BW.xml
+     1564  1981-01-01 01:01   res/Qr.xml
+     1748  1981-01-01 01:01   resources.arsc
+---------                     -------
+   199884                     9 files
+
+== 可选 zipalign 校验 ==
+Verifying alignment of release/muxi-blocks-v1.8.0.apk (4)...
+      87 META-INF/com/android/build/gradle/app-metadata.properties (OK - compressed)
+     208 META-INF/version-control-info.textproto (OK - compressed)
+     297 classes.dex (OK - compressed)
+    3902 assets/index.html (OK - compressed)
+   81853 AndroidManifest.xml (OK - compressed)
+   82818 res/0K.xml (OK - compressed)
+   83078 res/BW.xml (OK - compressed)
+   83338 res/Qr.xml (OK - compressed)
+   84044 resources.arsc (OK)
+Verification succesful

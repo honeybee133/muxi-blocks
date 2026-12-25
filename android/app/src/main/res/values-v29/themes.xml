@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 关闭系统强制深色，保证木色画面不被反色。 -->
+    <style name="Theme.Muxi" parent="Theme.Muxi.Base">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

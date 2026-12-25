@@ -1,0 +1,15 @@
+
+> muxi-blocks@1.8.0 build
+> vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 10 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-CWXOl6dA.js
+[plugin vite:singlefile] Inlining: style-BpxR9KLO.css
+computing gzip size...
+dist/index.html  185.91 kB │ gzip: 78.21 kB
+✓ built in 731ms

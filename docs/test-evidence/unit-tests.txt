@@ -1,0 +1,15 @@
+
+> muxi-blocks@1.8.0 test
+> vitest run
+
+
+ RUN  v3.2.7 /root/workspace/muxi-blocks/game
+
+ ✓ tests/store.test.js (6 tests) 13ms
+ ✓ tests/engine.test.js (44 tests) 777ms
+
+ Test Files  2 passed (2)
+      Tests  50 passed (50)
+   Start at  00:56:22
+   Duration  1.53s (transform 185ms, setup 0ms, collect 281ms, tests 790ms, environment 1ms, prepare 363ms)
+

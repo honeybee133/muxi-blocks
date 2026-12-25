@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN" data-tone="honey">
+  <head>
+    <!--
+      木息方块 · MUXI BLOCKS v1.8.0
+      原创代码与视觉，经典 8×8 木质方块消除玩法。
+      内嵌字体 Fredoka © 2016 The Fredoka Project Authors，SIL Open Font License 1.1（见发行包 FONT-LICENSES.txt）。
+    -->
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#c98e4b" />
+    <meta name="description" content="木息方块：一款原创的 8×8 木质方块消除游戏。拖放木块，填满整行整列，连续消除积攒连击。没有倒计时，没有体力，离线可玩。" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="木息方块" />
+    <title>木息方块 · 把三块木头，放进慢时光</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23b8793c'/%3E%3Crect x='10' y='10' width='44' height='44' rx='12' fill='%23f3c359'/%3E%3Cpath d='M32 47V29' stroke='%236b3d16' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M32 32c-1-9 4-14 13-15 0 9-4 14-13 15Z' fill='%236f8b3e'/%3E%3Cpath d='M32 37c1-7-2-12-9-14-1 8 2 13 9 14Z' fill='%238aa654'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <!-- 背景装饰：橡木桌面上的叶影与光斑 -->
+    <div class="table-scene" aria-hidden="true">
+      <div class="table-grain"></div>
+      <div class="sun-glow"></div>
+      <svg class="leaf leaf-tl" viewBox="0 0 260 220" fill="none">
+        <path d="M-20 10C40 24 92 18 142 0" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".6"/>
+        <path d="M8 16C24 80 14 132 -12 184" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".45"/>
+        <path d="M34 18C54 38 84 52 120 54 108 28 78 12 34 18Z" fill="currentColor" opacity=".72"/>
+        <path d="M24 22C42 56 42 86 14 116 4 86 8 52 24 22Z" fill="currentColor" opacity=".55"/>
+        <path d="M62 20C96 22 128 34 154 58 118 62 88 48 62 20Z" fill="currentColor" opacity=".5"/>
+        <path d="M84 10C116 2 148 -4 176 -18 166 8 134 20 84 10Z" fill="currentColor" opacity=".48"/>
+        <path d="M18 58C34 76 36 98 18 118 8 98 8 78 18 58Z" fill="currentColor" opacity=".4"/>
+        <path d="M0 124C16 120 30 108 38 94 30 116 18 130 0 138Z" fill="currentColor" opacity=".4"/>
+      </svg>
+      <svg class="leaf leaf-tr" viewBox="0 0 240 190" fill="none">
+        <path d="M262 6C200 26 150 26 104 10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+        <path d="M214 34C196 66 190 92 202 126 224 100 228 68 214 34Z" fill="currentColor" opacity=".55"/>
+        <path d="M176 24C152 46 138 68 134 100 164 86 178 58 176 24Z" fill="currentColor" opacity=".62"/>
+        <path d="M234 44C238 76 234 102 214 130 202 102 208 72 234 44Z" fill="currentColor" opacity=".46"/>
+        <path d="M132 16C108 8 92 -6 84 -30 112 -22 128 -8 132 16Z" fill="currentColor" opacity=".42"/>
+        <path d="M82 8C60 0 46 -10 36 -28 58 -22 76 -12 82 8Z" fill="currentColor" opacity=".36"/>
+      </svg>
+      <div class="bokeh b1"></div>
+      <div class="bokeh b2"></div>
+      <div class="bokeh b3"></div>
+    </div>
+
+    <div id="app" class="shell">
+      <!-- 顶栏 -->
+      <header class="topbar">
+        <div class="brand" aria-label="木息方块">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none">
+              <rect x="3" y="3" width="34" height="34" rx="10" fill="url(#bm-wood)" />
+              <rect x="3.8" y="3.8" width="32.4" height="32.4" rx="9.2" stroke="#fff3cf" stroke-opacity=".55" stroke-width="1.4" />
+              <path d="M20 30V18" stroke="#6e4118" stroke-width="2.6" stroke-linecap="round" />
+              <path d="M20 21c-.6-6 2.6-9.6 8.6-10.2.2 6-2.4 9.6-8.6 10.2Z" fill="#6f8b3e" />
+              <path d="M20 25c.6-4.8-1.6-8-6.2-9.2-.4 5.2 1.6 8.4 6.2 9.2Z" fill="#94b05c" />
+              <defs>
+                <linearGradient id="bm-wood" x1="7" y1="4" x2="33" y2="36" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#ffe49a" /><stop offset=".5" stop-color="#f4be54" /><stop offset="1" stop-color="#d28a31" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong class="brand-name">木息</strong>
+            <span class="brand-sub">慢消木块 · MUXI</span>
+          </span>
+        </div>
+        <div class="top-actions">
+          <button id="btn-sound" class="icon-btn" type="button" aria-label="关闭声音" aria-pressed="true" title="声音">
+            <svg class="ico ico-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4Z" fill="currentColor"/><path d="M15.2 8.6c1.8 1.9 1.8 4.9 0 6.8M18 6c3.3 3.4 3.3 8.6 0 12" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>
+            <svg class="ico ico-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4Z" fill="currentColor"/><path d="m16 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btn-menu" class="icon-btn" type="button" aria-label="打开菜单" title="菜单">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5h14M5 12h14M5 16.5h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 计分板 -->
+      <section class="hud" aria-label="计分板">
+        <div class="hud-card score-card">
+          <div class="hud-head">
+            <svg class="crown" viewBox="0 0 24 16" aria-hidden="true"><path d="M2.2 12.8 1 3.8l5.2 3.6L12 1l5.8 6.4L23 3.8l-1.2 9H2.2Z" fill="currentColor"/><rect x="2.6" y="13.4" width="18.8" height="1.9" rx=".95" fill="currentColor"/></svg>
+            <span>得分</span>
+            <span class="best-chip">最佳 <b id="best">0</b></span>
+          </div>
+          <div class="score-line">
+            <span id="score" class="score-value" aria-live="off">0</span>
+          </div>
+        </div>
+        <div class="hud-card combo-card" id="combo-card">
+          <div class="hud-head">
+            <span>连击</span>
+            <span class="combo-mult" id="combo-mult">× 1</span>
+          </div>
+          <div class="combo-line">
+            <span id="combo" class="combo-value">0</span>
+            <span class="combo-stars" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模式切换 -->
+      <section class="mode-row" aria-label="游戏模式">
+        <div class="mode-tabs" role="tablist" aria-label="选择模式">
+          <button class="mode-tab is-active" id="tab-classic" type="button" role="tab" aria-selected="true" data-mode="classic">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity=".55"/><rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity=".55"/><rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor"/></svg>
+            经典
+          </button>
+          <button class="mode-tab" id="tab-daily" type="button" role="tab" aria-selected="false" data-mode="daily">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4.5 8.5h15M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="m9 15 2.2 2.2L15.4 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            每日
+          </button>
+        </div>
+        <div class="mode-note" id="mode-note">今天也慢慢来</div>
+      </section>
+
+      <!-- 棋盘 -->
+      <main class="board-area">
+        <div class="board-wrap">
+          <div class="board-frame" id="board-frame">
+            <div class="board" id="board" role="application" aria-label="8×8 木质棋盘，拖动木块到这里放置"></div>
+            <div class="wood-peg peg-tl" aria-hidden="true"></div>
+            <div class="wood-peg peg-tr" aria-hidden="true"></div>
+            <div class="wood-peg peg-bl" aria-hidden="true"></div>
+            <div class="wood-peg peg-br" aria-hidden="true"></div>
+          </div>
+          <div class="fx-layer" id="fx-layer" aria-hidden="true">
+            <canvas id="fx-canvas"></canvas>
+            <div class="fx-text" id="fx-text"></div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 托盘 -->
+      <section class="tray-panel" aria-label="待放木块">
+        <div class="tray" id="tray">
+          <button class="tray-slot" type="button" data-slot="0" aria-label="手牌 1"></button>
+          <button class="tray-slot" type="button" data-slot="1" aria-label="手牌 2"></button>
+          <button class="tray-slot" type="button" data-slot="2" aria-label="手牌 3"></button>
+        </div>
+      </section>
+
+      <footer class="foot-hint" id="foot-hint">
+        <span class="hint-dot" aria-hidden="true"></span>
+        <span id="hint-text">拖动木块到棋盘 · 木块不能旋转</span>
+      </footer>
+
+      <div id="sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <!-- 玩法说明 -->
+    <div class="overlay" id="howto" hidden>
+      <div class="overlay-backdrop" data-close="howto"></div>
+      <section class="sheet howto-sheet" role="dialog" aria-modal="true" aria-labelledby="howto-title" tabindex="-1">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <header class="sheet-head">
+          <div>
+            <p class="eyebrow">HOW TO PLAY</p>
+            <h2 id="howto-title">把三块木头，放进慢时光</h2>
+          </div>
+          <button class="icon-btn ghost" type="button" data-close="howto" aria-label="关闭玩法说明">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+        <div class="howto-body">
+          <ol class="howto-steps">
+            <li>
+              <span class="step-ico drag" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+              <div><strong>拖一块木头到棋盘</strong><p>按住木块，它会立刻出现在手指上方约 1.4 格；松手只会吸附到最近格子，容错范围是半个格子。压到已有木块或附近放不下，木头会回到托盘。一次给三块，不能旋转；也可以先点木块，再点棋盘落子。</p></div>
+            </li>
+            <li>
+              <span class="step-ico line" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              <div><strong>填满整行或整列，木头就碎了</strong><p>同时填满的行和列会一起消除，木屑会替你庆祝。消线后若整盘只剩不超过 7 格木块，会触发「清风收尾」直接清空并按清屏计算（冷却 9 步）。</p></div>
+            </li>
+            <li>
+              <span class="step-ico fire" aria-hidden="true"><i>×</i><b>3</b></span>
+              <div><strong>每一步都消线，连击就会涨</strong><p>连击越高，消线奖励翻得越快；哪一步没消线，连击就回到 0。</p></div>
+            </li>
+            <li>
+              <span class="step-ico leaf" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 41V23" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M24 25c-1-9 4.5-15 14.5-15.5C39 19 33 25 24 25Z" fill="currentColor" opacity=".85"/><path d="M24 31c1-7-2-12-10-13.5C13 25 16 30 24 31Z" fill="currentColor" opacity=".6"/></svg></span>
+              <div><strong>形状更丰富，也保证能消线</strong><p>开局棋盘随机铺上 2–4 组木块（约 6–10 格），手牌和难度系数（0.05–0.55）也随机。积木含横/竖三至五直条、2×2、3×3、2×3、3×2，以及拐角、L/J、T、S/Z 共 30 种；不发单格/两格，也不发 U/P/F/W/十字/长 L 等五格异形。每次补牌都保证存在一种摆法能消掉至少一行/列；棋盘太满找不到时，会先「清风整理」移走少量挡路木块再发牌。没有倒计时和道具。</p></div>
+            </li>
+          </ol>
+          <div class="score-rule">
+            <div class="score-rule-title">计分很简单</div>
+            <div class="score-rule-row">
+              <span>放下一格</span><b>+1</b>
+            </div>
+            <div class="score-rule-row">
+              <span>同时消 1 / 2 / 3 / 4 条线</span><b>10 / 30 / 60 / 100</b>
+            </div>
+            <div class="score-rule-row">
+              <span>首次消线「开门红」</span><b>额外 +50</b>
+            </div>
+            <div class="score-rule-row">
+              <span>连击加成</span><b>消线奖励 × 当前连击</b>
+            </div>
+            <div class="score-rule-row">
+              <span>清屏（整盘清空）</span><b>基础分按整屏 64 格，并随机更换木色</b>
+            </div>
+          </div>
+        </div>
+        <button class="btn primary wide" type="button" id="btn-howto-start">开始摆放</button>
+      </section>
+    </div>
+
+    <!-- 菜单与设置 -->
+    <div class="overlay" id="menu" hidden>
+      <div class="overlay-backdrop" data-close="menu"></div>
+      <section class="sheet menu-sheet" role="dialog" aria-modal="true" aria-labelledby="menu-title" tabindex="-1">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <header class="sheet-head">
+          <div>
+            <p class="eyebrow">TAKE A BREATH</p>
+            <h2 id="menu-title">歇一歇</h2>
+          </div>
+          <button class="icon-btn ghost" type="button" data-close="menu" aria-label="关闭菜单">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+        <p class="sheet-desc">棋局会自动存在这台设备上，离开再回来也能接着摆。</p>
+
+        <div class="stat-grid" aria-label="我的记录">
+          <div class="stat"><span>最高分</span><b id="stat-best">0</b></div>
+          <div class="stat"><span>已完成局数</span><b id="stat-games">0</b></div>
+          <div class="stat"><span>最高连击</span><b id="stat-combo">0</b></div>
+          <div class="stat"><span>累计消线</span><b id="stat-lines">0</b></div>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">挑一种木色</div>
+          <div class="tone-grid" id="tone-grid" role="radiogroup" aria-label="木色主题">
+            <button class="tone-swatch is-active" type="button" data-tone="honey" role="radio" aria-checked="true"><i></i><span>蜜蜡</span></button>
+            <button class="tone-swatch" type="button" data-tone="amber" role="radio" aria-checked="false"><i></i><span>琥珀</span></button>
+            <button class="tone-swatch" type="button" data-tone="cherry" role="radio" aria-checked="false"><i></i><span>樱桃</span></button>
+            <button class="tone-swatch" type="button" data-tone="plum" role="radio" aria-checked="false"><i></i><span>紫檀</span></button>
+            <button class="tone-swatch" type="button" data-tone="moss" role="radio" aria-checked="false"><i></i><span>青苔</span></button>
+          </div>
+        </div>
+
+        <div class="setting-list">
+          <label class="switch-row">
+            <span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l4 3.4V6.6L7 10H4Z" fill="currentColor"/><path d="M15 9c1.6 1.7 1.6 4.3 0 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>音效</span>
+            <input type="checkbox" id="pref-sfx" checked /><i class="switch"></i>
+          </label>
+          <label class="switch-row">
+            <span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"/><circle cx="6.6" cy="18" r="2.6" fill="currentColor"/><circle cx="16.6" cy="16" r="2.6" fill="currentColor"/></svg>自然声景</span>
+            <input type="checkbox" id="pref-ambience" checked /><i class="switch"></i>
+          </label>
+          <label class="switch-row">
+            <span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.8" width="10" height="18.4" rx="2.2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M4 8v8M20 8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>触感反馈</span>
+            <input type="checkbox" id="pref-haptics" checked /><i class="switch"></i>
+          </label>
+          <label class="switch-row">
+            <span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>减少动态效果</span>
+            <input type="checkbox" id="pref-motion" /><i class="switch"></i>
+          </label>
+        </div>
+
+        <div class="menu-actions">
+          <button class="btn soft" type="button" id="btn-show-howto">玩法说明</button>
+          <button class="btn soft" type="button" id="btn-restart">重新开始</button>
+        </div>
+        <p class="menu-foot">木息方块 v1.8.0 · 无广告 · 无内购 · 离线可玩</p>
+      </section>
+    </div>
+
+    <div class="gameover-veil" id="gameover-veil" aria-hidden="true"></div>
+
+    <!-- 本局结束 -->
+    <div class="overlay" id="gameover" hidden>
+      <div class="overlay-backdrop"></div>
+      <section class="sheet result-sheet" role="dialog" aria-modal="true" aria-labelledby="result-title" tabindex="-1">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="result-medal" id="result-medal" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="url(#medal-g)" stroke="#fff3cf" stroke-width="2"/><path d="M21 43V29" stroke="#6e4118" stroke-width="3.2" stroke-linecap="round"/><path d="M32 39V21" stroke="#6e4118" stroke-width="3.2" stroke-linecap="round"/><path d="M43 43V32" stroke="#6e4118" stroke-width="3.2" stroke-linecap="round"/><path d="M21 29c0-6 3.6-9.6 9-10-0 6-3.4 9.6-9 10Z" fill="#6f8b3e"/><path d="M43 32c.4-4.6-2-8-6.4-8.8-.4 4.8 1.8 8.2 6.4 8.8Z" fill="#94b05c"/><defs><linearGradient id="medal-g" x1="12" y1="8" x2="52" y2="58" gradientUnits="userSpaceOnUse"><stop stop-color="#ffe7a8"/><stop offset=".55" stop-color="#f2bd54"/><stop offset="1" stop-color="#cf8a33"/></linearGradient></defs></svg>
+        </div>
+        <p class="eyebrow" id="result-eyebrow">本局结束</p>
+        <h2 id="result-title">摆到这里，也很好了</h2>
+        <div class="result-score-wrap">
+          <span class="result-score" id="result-score">0</span>
+          <span class="result-score-unit">分</span>
+          <span class="new-best" id="new-best" hidden>新纪录</span>
+        </div>
+        <p class="result-sub" id="result-sub">历史最佳 0 分</p>
+        <div class="result-stats">
+          <div><b id="result-lines">0</b><span>消除线数</span></div>
+          <div><b id="result-combo">0</b><span>最高连击</span></div>
+          <div><b id="result-pieces">0</b><span>放下木块</span></div>
+        </div>
+        <p class="result-quote" id="result-quote">「慢一点，反而摆得更远。」</p>
+        <div class="result-actions">
+          <button class="btn primary wide" type="button" id="btn-again">重新开始</button>
+          <button class="btn soft wide" type="button" id="btn-result-menu">菜单</button>
+        </div>
+        <button class="btn text result-share" type="button" id="btn-share">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5.5" r="2.5" fill="currentColor"/><circle cx="6" cy="12" r="2.5" fill="currentColor"/><circle cx="18" cy="18.5" r="2.5" fill="currentColor"/><path d="m8.2 10.8 7.6-4M8.2 13.2l7.6 4" stroke="currentColor" stroke-width="1.8"/></svg>
+          分享成绩
+        </button>
+      </section>
+    </div>
+
+    <!-- 重新开始确认 -->
+    <div class="overlay overlay-small" id="confirm" hidden>
+      <div class="overlay-backdrop" data-close="confirm"></div>
+      <section class="sheet confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc" tabindex="-1">
+        <h2 id="confirm-title">重新开始这一局？</h2>
+        <p id="confirm-desc">当前棋盘和分数会被清空，已经保存的最高分不受影响。</p>
+        <div class="confirm-actions">
+          <button class="btn soft" type="button" id="btn-confirm-cancel">再想想</button>
+          <button class="btn danger" type="button" id="btn-confirm-ok">重新开始</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

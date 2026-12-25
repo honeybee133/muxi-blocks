@@ -1,0 +1,57 @@
+plugins {
+    id "com.android.application"
+}
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+android {
+    namespace "com.muxiblocks.game"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.muxiblocks.game"
+        minSdk 26
+        targetSdk 34
+        versionCode 10800
+        versionName "1.8.0"
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile rootProject.file(keystoreProperties["storeFile"])
+                storePassword keystoreProperties["storePassword"]
+                keyAlias keystoreProperties["keyAlias"]
+                keyPassword keystoreProperties["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// 每次 APK 构建前同步最新的单文件游戏；网页版和 App 内嵌页面永远同源。
+tasks.register("syncWebAsset", Copy) {
+    from(rootProject.file("../game/dist/index.html"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+    rename { "index.html" }
+}
+
+tasks.named("preBuild") {
+    dependsOn("syncWebAsset")
+}

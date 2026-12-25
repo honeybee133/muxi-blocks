@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+game/dist/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+
+# Signing secrets — never commit
+android/keystore.properties
+android/keystore/
+*.jks
+*.keystore
+
+# Logs / OS noise
+*.log
+.DS_Store
+Thumbs.db
+
+# 本地研究资料：不进入公开仓库
+references/
+docs/01-experience-analysis.md
