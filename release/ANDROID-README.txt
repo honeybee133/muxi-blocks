@@ -34,11 +34,11 @@
 - 详细构建/签名/取舍见仓库 docs/09-android-app.md 与 docs/14-v1.8-corners-lj-t-sz.md。
 
 【校验】
-- APK 大小：90,511 字节。
-- SHA-256：a4e9488c3cd5b81acd2b09d751a0f092bdf4adb4f44d4e2a92ab0f95d8fa2ede
+- APK 大小：90,471 字节。
+- SHA-256：b579dd0df27186760e26758809cfc0c551511d58eb4b17a927d7af31c512fe48
 - 同目录 SHA256SUMS.txt 含 HTML、ZIP、APK 校验和：
   sha256sum -c SHA256SUMS.txt
 - 包内 assets/index.html 与网页版 v1.8.0 哈希一致
-  （0602a7f12ea197788bc816c2c845c66abbb66529a5d288c8e518430ab3188a1b）。
+  （697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d）。
 - 本机只做了静态校验（badging/权限/v2 签名/zipalign/资源哈希），
   未在实体手机上实际走一遍系统安装与启动流程。

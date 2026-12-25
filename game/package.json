@@ -3,7 +3,7 @@
   "version": "1.8.0",
   "private": true,
   "type": "module",
-  "description": "木息方块 — 一款原创的 8x8 木质方块消除游戏",
+  "description": "木息方块 — 一款 8x8 木质方块消除游戏",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",

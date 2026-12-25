@@ -11,5 +11,5 @@ rendering chunks...
 [plugin vite:singlefile] Inlining: index-CWXOl6dA.js
 [plugin vite:singlefile] Inlining: style-BpxR9KLO.css
 computing gzip size...
-dist/index.html  185.91 kB │ gzip: 78.21 kB
-✓ built in 731ms
+dist/index.html  185.88 kB │ gzip: 78.18 kB
+✓ built in 701ms

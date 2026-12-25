@@ -1,6 +1,6 @@
 # 04 · 验收与测试报告（v1.8.0）
 
-> 被测版本：木息方块 **v1.8.0**（`game/dist/index.html`，185.91 KB / gzip 78.21 KB，原始 **185,910 字节**）  
+> 被测版本：木息方块 **v1.8.0**（`game/dist/index.html`，185.88 KB / gzip 78.18 KB，原始 **185,877 字节**）  
 > 本轮范围：在 v1.7 基础上**加回拐角（l3-a..d）、L/J（l4-a..h）、T（t-up/down/left/right）、S/Z（s-h/z-h/s-v/z-v）共 20 种积木**；已启用形状 10 → 30 种；仍不发 1/2 格与 U/P/F/W/十字/长 L 五格异形；构造式必可消线、清风整理、清风收尾（≤7 格 / 9 步冷却）全部保留。  
 > 配套说明：[`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)、[`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)（历史）。  
 > 测试时间：2026-12-25（初测）、2026-12-26（品牌文案清理后回归，Asia/Shanghai）；环境：ARM64 Linux 容器（Node v24）+ headless Chromium（DPR 2）；**未在实体 Android 手机上安装测试**。
@@ -15,10 +15,10 @@
 | 浏览器端到端验收 | **12 / 12 组通过** | [`test-evidence/e2e.txt`](test-evidence/e2e.txt) |
 | 整局试玩（真实点击，seed 21） | **通过**：134 步、**1420 分**、55 条线、最高连击 4、58 秒（2 次清风收尾清屏） | [`test-evidence/playthrough.txt`](test-evidence/playthrough.txt) |
 | 200 局平衡模拟 | 中位 **4472** / 平均 **6636** / 最高 20962；平均 644 块、291 线；清屏 **0.40 次/局**（59/200 局有清屏）；清风整理 0.52 次/局；13/200 达 2000 步上限 | [`test-evidence/balance.txt`](test-evidence/balance.txt) |
-| 生产构建 | 单文件 **185.91 KB**（gzip **78.21 KB**，原始 **185,910 字节**） | [`test-evidence/build.txt`](test-evidence/build.txt) |
+| 生产构建 | 单文件 **185.88 KB**（gzip **78.18 KB**，原始 **185,877 字节**） | [`test-evidence/build.txt`](test-evidence/build.txt) |
 | 文档截图 | **18 张**（新增 `18-shape-variety.png` 取代旧常规形状图；主界面/教学/1 线/17 均已更新） | [`test-evidence/screenshots.txt`](test-evidence/screenshots.txt)、`docs/screenshots/` |
-| Android APK | `com.muxiblocks.game` v1.8.0（versionCode 10800），**90,511 字节**；badging/权限/v2 签名/资产哈希/zipalign 通过 | [`test-evidence/android-apk.txt`](test-evidence/android-apk.txt)、[`09-android-app.md`](09-android-app.md) |
-| 发布产物 | HTML 185,910 字节 / ZIP 84,587 字节 / APK 90,511 字节；SHA-256 见 `release/SHA256SUMS.txt` | `release/` |
+| Android APK | `com.muxiblocks.game` v1.8.0（versionCode 10800），**90,471 字节**；badging/权限/v2 签名/资产哈希/zipalign 通过 | [`test-evidence/android-apk.txt`](test-evidence/android-apk.txt)、[`09-android-app.md`](09-android-app.md) |
+| 发布产物 | HTML 185,877 字节 / ZIP 84,413 字节 / APK 90,471 字节；SHA-256 见 `release/SHA256SUMS.txt` | `release/` |
 
 ---
 
@@ -118,8 +118,8 @@
 
 - **音频**：本轮未改；e2e 仍测失败音效触发与静音/自然声景开关；未做主观听音。
 - **触屏**：组 7 通过（CDP 真实触控、1.4 格抬升、半格吸附、占用回弹、点选）。
-- **Android**：`assembleRelease` 成功（31s）；APK **90,511 字节**（SHA-256 `a4e9488c…d8fa2ede`），`com.muxiblocks.game` versionName `1.8.0` / versionCode `10800`，minSdk 26 / targetSdk 34；`VIBRATE` 权限且无网络权限；v2 签名通过，证书 SHA-256 仍为 `6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8`；包内 `assets/index.html` 与 `game/dist/index.html` 均为 `0602a7f12ea197788bc816c2c845c66abbb66529a5d288c8e518430ab3188a1b`；解压内容 199,884 字节；zipalign 通过。**未在实体手机安装启动**。
-- **发布包**：`release/muxi-blocks-v1.8.0.html` 185,910 字节；`.zip` 84,587 字节（含 HTML/README/FONT-LICENSES）；`.apk` 90,511 字节；v1.7 旧发布文件已删除；`SHA256SUMS.txt` 校验通过。
+- **Android**：`assembleRelease` 成功（31s）；APK **90,471 字节**（SHA-256 `b579dd0d…c512fe48`），`com.muxiblocks.game` versionName `1.8.0` / versionCode `10800`，minSdk 26 / targetSdk 34；`VIBRATE` 权限且无网络权限；v2 签名通过，证书 SHA-256 仍为 `6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8`；包内 `assets/index.html` 与 `game/dist/index.html` 均为 `697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d`；解压内容 199,851 字节；zipalign 通过。**未在实体手机安装启动**。
+- **发布包**：`release/muxi-blocks-v1.8.0.html` 185,877 字节；`.zip` 84,413 字节（含 HTML/README/FONT-LICENSES）；`.apk` 90,471 字节；v1.7 旧发布文件已删除；`SHA256SUMS.txt` 校验通过。
 
 ---
 
@@ -132,7 +132,7 @@
 | 形状库旧单测断言 10 种常规、9 legacy | 改池后 3 项失败 | 更新为 30+9、权重、矩形/非矩形验证及补牌覆盖 30 种；另移除“必须存在纯直线手牌”旧假设 |
 | e2e 首消/分级消除计时在慢环境抖动 | 全量验收时 `Date.now()` 跨 Playwright IPC 计时 680–903ms、3/4 线页内 364–385ms，触发 <450/<350ms 断言 | 首消改页内 rAF 计时（排除 IPC）；1–4 线落地上限放宽到 500ms；功能断言不变，仍能捕获旧前导延迟与缺粒子/类名问题 |
 | 截图与文档仍描述 10 种常规、旧 18 图 | README/截图/说明与 v1.8 不符 | 重拍 18 张：01/06/08/09 英雄手牌换新形状，11 用 l3-a，17 重算，18 改 `18-shape-variety.png`；教程更新；文档 docs/14、README、docs/02/03/04/09、release 全部同步 |
-| 版本/发布文件 | 需新 APK/HTML/ZIP 并清理旧文件 | package/lock/index/build.gradle →1.8.0/10800；构建 APK 90,511 字节并校验；更新 README/ANDROID-README 与 SHA256SUMS，删除 v1.7 发布文件；2026-12-26 品牌文案清理后重建 HTML/ZIP/APK 并更新体积与哈希 |
+| 版本/发布文件 | 需新 APK/HTML/ZIP 并清理旧文件 | package/lock/index/build.gradle →1.8.0/10800；构建 APK 90,471 字节并校验；更新 README/ANDROID-README 与 SHA256SUMS，删除 v1.7 发布文件；2026-12-26 品牌文案清理后重建 HTML/ZIP/APK 并更新体积与哈希 |
 | 对局更长/清屏率下降 | 200 局平均 644 块、13/200 达 2000 步上限；清屏率 0.40/局、29.5% 对局有清屏（低于 v1.7） | 记录在 docs/14、04、README；未擅自改规则，保留可调常量与后续调参建议 |
 | 整局试玩旧 seed 25 | 新形状池下 seed 25 未在 800 步内结束 | 换用 seed 21（134 步/1420 分/55 线/4 连击/58 秒），更新 docs/03/04/14 与测试注释 |
 

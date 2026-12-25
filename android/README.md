@@ -51,7 +51,7 @@ keyPassword=...
   app/build/outputs/apk/release/app-release.apk
 ```
 
-当前产物（v1.8.0，90,511 字节）已复制到 `../release/muxi-blocks-v1.8.0.apk`，SHA-256 与网页/ZIP 一起记录在 `../release/SHA256SUMS.txt`；校验结果见 `../docs/test-evidence/android-apk.txt`。
+当前产物（v1.8.0，90,471 字节）已复制到 `../release/muxi-blocks-v1.8.0.apk`，SHA-256 与网页/ZIP 一起记录在 `../release/SHA256SUMS.txt`；校验结果见 `../docs/test-evidence/android-apk.txt`。
 
 > 本机是 ARM64 主机，直接执行 build-tools 的 x86_64 原生工具会报格式错误；`aapt2` 走 `/opt/android-tools/aapt2` 的 qemu wrapper，`zipalign` 需要时用 `/usr/bin/qemu-x86_64-static` 运行。`apksigner` 是 Java 脚本，直接用 JDK 17 运行即可。
 

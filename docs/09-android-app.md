@@ -99,13 +99,13 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 \
 
 ## 5.1 本次构建与校验结果
 
-APK 产物：`release/muxi-blocks-v1.8.0.apk`（**90,511 字节**；`applicationId` `com.muxiblocks.game`；versionCode `10800` / versionName `1.8.0`）。APK 内已同步最终 `game/dist/index.html`（**185,910 字节**；v1.8.0：在 10 种常规矩形/直条基础上加回拐角 4、L/J 8、T 4、S/Z 4 共 20 种固定朝向形状，活动池 30 种；仍不发 1/2 格与五格异形；继续构造式必可消线补牌、清风整理移走挡路木块并提示、清风收尾（余块 ≤7 格且冷却 9 步）按清屏 64 格计分；保留居中且不可回看棋盘的结束面板、1.4 格触屏抬升、渐暗与分层音效）。
+APK 产物：`release/muxi-blocks-v1.8.0.apk`（**90,471 字节**；`applicationId` `com.muxiblocks.game`；versionCode `10800` / versionName `1.8.0`）。APK 内已同步最终 `game/dist/index.html`（**185,877 字节**；v1.8.0：在 10 种常规矩形/直条基础上加回拐角 4、L/J 8、T 4、S/Z 4 共 20 种固定朝向形状，活动池 30 种；仍不发 1/2 格与五格异形；继续构造式必可消线补牌、清风整理移走挡路木块并提示、清风收尾（余块 ≤7 格且冷却 9 步）按清屏 64 格计分；保留居中且不可回看棋盘的结束面板、1.4 格触屏抬升、渐暗与分层音效）。
 
 - `aapt2 dump badging`：`versionCode='10800' versionName='1.8.0'`，label 为“木息方块”，launchable activity 为 `com.muxiblocks.game.MainActivity`，minSdk 26 / targetSdk 34；
 - `aapt2 dump permissions`：**只有** `android.permission.VIBRATE`，没有 `INTERNET`、存储、定位等权限；
 - `apksigner verify --verbose --print-certs`：**验签通过**（APK Signature Scheme v2），签名证书 SHA-256 仍为 `6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8`（覆盖安装可保留存档）；
-- APK 内 `assets/index.html` 的 SHA-256 与 `game/dist/index.html` 相同（`0602a7f12ea197788bc816c2c845c66abbb66529a5d288c8e518430ab3188a1b`）；
-- APK 内没有原生 `.so` 库（解压后共 199,884 字节内容，90,511 字节 APK），`zipalign -c -v 4` 通过。
+- APK 内 `assets/index.html` 的 SHA-256 与 `game/dist/index.html` 相同（`697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d`）；
+- APK 内没有原生 `.so` 库（解压后共 199,851 字节内容，90,471 字节 APK），`zipalign -c -v 4` 通过。
 
 完整日志：[`test-evidence/android-apk.txt`](test-evidence/android-apk.txt)。
 

@@ -392,7 +392,7 @@ AudioContext
   - `cssCodeSplit: false`，`assetsInlineLimit: 100000000`，`chunkSizeWarningLimit: 6000`。
 - 构建结果只有 `dist/index.html` 一个文件：JS、CSS、Fredoka 字体全部内联（`data:`）；页面无任何外部 URL（图标为内联 SVG data URI；favicon 为 data URI）。
 - 用 `file://` 直接打开已验证可启动、教学可关闭、可落子、零 HTTP(S) 请求。
-- 构建体积约 **185.91 KB**（gzip 约 **78.21 KB**，原始 185,910 字节）。
+- 构建体积约 **185.88 KB**（gzip 约 **78.18 KB**，原始 185,877 字节）。
 - 样式使用 CSS 变量做木色主题；`html[data-tone]` 切换时所有木块、色板立即更新；手动选色立即刷新粒子调色板（`fx.updatePalette()` 从 computedStyle 读取），清屏自动换色则延后 360ms 刷新粒子调色板（当前爆发保留旧色）。
 
 ---

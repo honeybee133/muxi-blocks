@@ -4,7 +4,7 @@
 > 版本：**v1.8.0**（当前增量见 [`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)；历史：v1.7 见 [`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)、v1.6 见 [`12-v1.6-easier-opening-centered-end.md`](12-v1.6-easier-opening-centered-end.md)、v1.5 见 [`11-v1.5-random-opening-end-fade.md`](11-v1.5-random-opening-end-fade.md)、v1.4 见 [`10-v1.4-half-cell-clear-difficulty.md`](10-v1.4-half-cell-clear-difficulty.md)，以及 [v1.1](05-v1.1-optimization-notes.md)、[v1.2](06-v1.2-drag-pickup.md)、[v1.3](07-v1.3-tolerant-snap.md)）  
 > 类型：8×8 木质方块消除 / 休闲解谜 / 单手竖屏  
 > 平台：现代浏览器（手机优先，离线单文件可玩）  
-> 设计定位：原创 8×8 木质方块消除游戏；名称、美术、音频、代码与文案均为本项目原创。
+> 设计定位：8×8 木质方块消除游戏。
 
 ---
 
