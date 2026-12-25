@@ -1,0 +1,46 @@
+木息方块 · 微信小游戏实现验证记录
+日期：2026-12-26
+分支：feat/wechat-minigame
+
+1. 全量测试  npm test
+tests/store.test.js        6 passed
+tests/minigame.test.js    30 passed
+tests/engine.test.js      44 passed
+合计 80 passed
+
+覆盖的小游戏项：
+- 5 种屏幕（320×568、375×667、390×844、430×932、768×1024）主界面顺序与安全区
+- 菜单/教学/结算/确认弹层边界与按钮
+- 格子中心反推坐标与棋盘命中
+- 会话初始化、坏存档回退、落子存档恢复、非法落子无副作用
+- 每日种子固定、跨日重置、经典局不受影响
+- 偏好/静音/木色持久化、清屏换色稳定
+- 首次教学四页、点选落子、真实拖动公式、非法拖动/取消、第二触点忽略
+- 模式切换、菜单设置、重启确认
+- 结束先渐暗再居中结算、遮罩/返回键不可回看、菜单叠层、分享、再次开始
+- 切后台取消拖动与音频暂停、跨日回前台每日新局
+- 音频解锁、静音、暂停、打断与恢复
+
+2. H5 回归  npm run test:e2e
+12/12 通过（首次教学、核心交互、计分、结算、模式、菜单、触屏、开局、消除、清风、响应式、键盘）
+
+3. H5 构建  npm run build
+dist/index.html 185.88 kB
+
+4. 小游戏构建  npm run build:minigame
+game.js 85.6 KB
+assets/audio/*.wav 257.3 KB（11 个文件）
+game.json 64 B
+project.config.json 312 B
+合计约 343 KB（主包上限 4 MB）
+扫描包内无 document/window/navigator/localStorage 依赖（仅 store.js 默认参数保留 localStorage 字符串，小游戏始终传入 wx 存储适配器）。
+
+5. 真实浏览器 Canvas 预览（Chromium 153 headless）
+- 视口 320×568 / 390×844 / 768×1024，DPR 2
+- 首次教学（四页）、棋盘、菜单、确认叠层、结束渐暗、结算、分享回调均正常，无 pageerror / console error
+- Pointer 真实拖动：按住手牌→超过阈值→移动→吸附到目标格→松手落子，分数增加、原手牌清空、提示复位
+- 截图：docs/screenshots/minigame-howto.png、minigame-board.png、minigame-drag.png、minigame-menu.png、minigame-result.png
+
+未验证（重要）：
+- 未运行微信开发者工具、未做真机微信预览、未上传提审。
+- 本机没有微信开发者工具和真实 AppID；音频、分享、安全区、触摸与 canvas 导出需在真机复核。

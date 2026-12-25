@@ -1,0 +1,15 @@
+{
+  "description": "木息方块微信小游戏",
+  "compileType": "game",
+  "projectname": "muxi-minigame",
+  "appid": "wx0000000000000000",
+  "libVersion": "3.8.0",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "urlCheck": true,
+    "newFeature": true
+  },
+  "condition": {}
+}

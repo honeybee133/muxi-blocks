@@ -3,6 +3,7 @@ node_modules/
 
 # Build outputs
 game/dist/
+game/dist-minigame/
 android/.gradle/
 android/app/build/
 android/build/
