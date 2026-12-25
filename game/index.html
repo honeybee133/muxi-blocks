@@ -83,8 +83,8 @@
         <div class="hud-card score-card">
           <div class="hud-head">
             <svg class="crown" viewBox="0 0 24 16" aria-hidden="true"><path d="M2.2 12.8 1 3.8l5.2 3.6L12 1l5.8 6.4L23 3.8l-1.2 9H2.2Z" fill="currentColor"/><rect x="2.6" y="13.4" width="18.8" height="1.9" rx=".95" fill="currentColor"/></svg>
-            <span>得分</span>
-            <span class="best-chip">最佳 <b id="best">0</b></span>
+            <span id="hud-score-label">得分</span>
+            <span class="best-chip" id="best-chip"><span id="best-label">最佳</span> <b id="best">0</b><span id="best-unit"></span></span>
           </div>
           <div class="score-line">
             <span id="score" class="score-value" aria-live="off">0</span>
@@ -92,8 +92,8 @@
         </div>
         <div class="hud-card combo-card" id="combo-card">
           <div class="hud-head">
-            <span>连击</span>
-            <span class="combo-mult" id="combo-mult">× 1</span>
+            <span id="hud-combo-label">连击</span>
+            <span class="combo-mult" id="combo-mult">奖励 ×1</span>
           </div>
           <div class="combo-line">
             <span id="combo" class="combo-value">0</span>
@@ -114,6 +114,10 @@
           <button class="mode-tab" id="tab-daily" type="button" role="tab" aria-selected="false" data-mode="daily">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4.5 8.5h15M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="m9 15 2.2 2.2L15.4 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
             每日
+          </button>
+          <button class="mode-tab" id="tab-levels" type="button" role="tab" aria-selected="false" data-mode="levels">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V4.5M5 5.5h11l-2.2 3.2L16 12H5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M8.5 16.5h7M10 19h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            闯关
           </button>
         </div>
         <div class="mode-note" id="mode-note">今天也慢慢来</div>
@@ -206,6 +210,28 @@
           </div>
         </div>
         <button class="btn primary wide" type="button" id="btn-howto-start">开始摆放</button>
+      </section>
+    </div>
+
+    <!-- 闯关选关 -->
+    <div class="overlay" id="levels" hidden>
+      <div class="overlay-backdrop" data-close="levels"></div>
+      <section class="sheet levels-sheet" role="dialog" aria-modal="true" aria-labelledby="levels-title" tabindex="-1">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <header class="sheet-head">
+          <div>
+            <p class="eyebrow">CHAPTERS</p>
+            <h2 id="levels-title">选一关，慢慢解</h2>
+          </div>
+          <button class="icon-btn ghost" type="button" data-close="levels" aria-label="关闭选关">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+        <p class="sheet-desc" id="levels-summary">固定盘面与手牌，没有随机补牌；达成目标即可过关。</p>
+        <div class="level-map" id="level-map"></div>
+        <div class="level-select-actions">
+          <button class="btn soft wide" type="button" id="btn-levels-classic">回到经典模式</button>
+        </div>
       </section>
     </div>
 
@@ -302,6 +328,34 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5.5" r="2.5" fill="currentColor"/><circle cx="6" cy="12" r="2.5" fill="currentColor"/><circle cx="18" cy="18.5" r="2.5" fill="currentColor"/><path d="m8.2 10.8 7.6-4M8.2 13.2l7.6 4" stroke="currentColor" stroke-width="1.8"/></svg>
           分享成绩
         </button>
+      </section>
+    </div>
+
+    <!-- 闯关结算 -->
+    <div class="overlay" id="level-result" hidden>
+      <div class="overlay-backdrop"></div>
+      <section class="sheet level-result-sheet" role="dialog" aria-modal="true" aria-labelledby="level-result-title" tabindex="-1">
+        <p class="eyebrow" id="level-result-eyebrow">第 1/12 关</p>
+        <h2 id="level-result-title">过关！</h2>
+        <div class="level-result-stars" id="level-result-stars" role="img" aria-label="获得 3 星">
+          <span class="level-star">★</span><span class="level-star">★</span><span class="level-star">★</span>
+        </div>
+        <p class="level-result-badge" id="level-result-badge" hidden>新纪录</p>
+        <p class="level-result-sub" id="level-result-sub"></p>
+        <div class="result-stats">
+          <div><b id="level-result-score">0</b><span>本关得分</span></div>
+          <div><b id="level-result-moves">0/3</b><span>步数 / 上限</span></div>
+          <div><b id="level-result-combo">0</b><span>最高连击</span></div>
+        </div>
+        <p class="level-result-quote" id="level-result-quote"></p>
+        <div class="level-result-actions">
+          <button class="btn primary wide" type="button" id="btn-level-next">下一关</button>
+          <div class="level-result-row">
+            <button class="btn soft" type="button" id="btn-level-retry">重试</button>
+            <button class="btn soft" type="button" id="btn-level-select">选择关卡</button>
+          </div>
+          <button class="btn text level-result-classic" type="button" id="btn-level-result-classic">回到经典模式</button>
+        </div>
       </section>
     </div>
 
