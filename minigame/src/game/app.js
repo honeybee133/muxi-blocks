@@ -39,6 +39,8 @@ import parityFixture from './parity-fixture.json';
 import { parityMatches, runLevelProbe, runParityProbe } from './parity.js';
 import { GameSession } from './session.js';
 import { TONES as WOOD_TONES } from '../../../game/src/store.js';
+import { endingKindFor } from '../../../game/src/core/ending-rules.js';
+import { NO_SPACE_GRACE_MS, endingTimingFor } from './ending-timing.js';
 import { FxTimeline, calloutForResult, nowMs } from './fx.js';
 import { renderApp } from '../render/screens.js';
 import { paintBackdrop } from '../render/draw.js';
@@ -59,6 +61,8 @@ function roundNumber(value, digits = 2) {
   const base = 10 ** digits;
   return Math.round(value * base) / base;
 }
+
+export { NO_SPACE_GRACE_MS } from './ending-timing.js';
 
 export class M0App {
   constructor(runtime) {
@@ -92,6 +96,8 @@ export class M0App {
     this.fx = new FxTimeline();
     this.frameNow = nowMs();
     this.pendingOverlay = null;
+    this.ending = null;
+    this.endingSeq = 0;
     this.reducedMotion = false;
 
     this.fontFamily = '';
@@ -268,7 +274,8 @@ export class M0App {
     });
     this.runtime.onWindowResize(() => {
       this.cancelActiveTouch();
-      this.finishFx();
+      // 观察窗 / 渐暗已经是终局流程：尺寸变化只重建布局，不提前弹结算。
+      if (!this.ending) this.finishFx();
       this.applyViewport();
       this.requestRender();
     });
@@ -293,6 +300,10 @@ export class M0App {
     const at = nowMs();
     this.frameNow = at;
     if (this.fx) this.fx.prune(at);
+    if (this.ending && this.ending.phase === 'wait-fx' && this.fx && !this.fx.hasActive(at)) {
+      if (this.ending.kind === 'no-space') this.beginNoSpaceGrace(at);
+      else this.beginEndingFade(at);
+    }
     if (this.pendingOverlay && this.fx && !this.fx.hasActive(at)) {
       this.overlay = this.pendingOverlay;
       this.pendingOverlay = null;
@@ -304,21 +315,151 @@ export class M0App {
       this.renderErrors.push(message);
       console.error('[木息] Canvas 绘制失败', error);
     }
-    if (this.started && this.fx && this.fx.hasActive(nowMs())) this.requestRender();
+    const fading = Boolean(this.ending && this.ending.phase === 'fade');
+    if (this.started && ((this.fx && this.fx.hasActive(nowMs())) || fading)) this.requestRender();
   }
 
-  /** 消除结算 / 结束时短暂锁输入；切后台或重开可立即收束。 */
+  /** 消除结算 / 终局观察与渐暗期间锁输入；观察窗内的托盘查看由 onTouchStart 单独放行。 */
   isInputLocked(at = nowMs()) {
+    if (this.ending) return true;
     if (this.pendingOverlay) return true;
     return Boolean(this.fx && this.fx.isLocked(at));
   }
 
   finishFx() {
     if (this.fx) this.fx.clear();
+    if (this.ending) {
+      const overlay = this.ending.overlay;
+      this.cancelEnding();
+      this.overlay = overlay;
+    }
     if (this.pendingOverlay) {
       this.overlay = this.pendingOverlay;
       this.pendingOverlay = null;
     }
+  }
+
+  /* ----------------------------- 终局节奏 ----------------------------- */
+
+  cancelEnding() {
+    if (!this.ending) return;
+    if (this.ending.timer) clearTimeout(this.ending.timer);
+    this.endingSeq += 1;
+    this.ending = null;
+  }
+
+  /** 提交终局后先等本步演出结束，再按共享 ending-rules 进入观察窗或渐暗。 */
+  startEnding(kind, overlayPayload) {
+    this.cancelEnding();
+    const phase = this.fx && this.fx.hasActive(nowMs()) ? 'wait-fx' : null;
+    const timing = endingTimingFor(kind, this.reducedMotion);
+    this.ending = {
+      kind: timing.kind,
+      timing,
+      overlay: overlayPayload,
+      phase: phase || 'pending',
+      token: this.endingSeq,
+      timer: null,
+      holding: false,
+      holdTouchId: null,
+      deadline: 0,
+    };
+    if (!phase) {
+      if (this.ending.kind === 'no-space') this.beginNoSpaceGrace(nowMs());
+      else this.beginEndingFade(nowMs());
+    }
+    this.requestRender();
+  }
+
+  beginNoSpaceGrace(at) {
+    const ending = this.ending;
+    if (!ending) return;
+    ending.phase = 'grace';
+    ending.deadline = at + NO_SPACE_GRACE_MS;
+    ending.holding = false;
+    ending.holdTouchId = null;
+    ending.token = this.endingSeq;
+    ending.timer = setTimeout(() => {
+      const current = this.ending;
+      if (!current || current.token !== ending.token || current.phase !== 'grace') return;
+      if (!current.holding) this.beginEndingFade(nowMs());
+    }, NO_SPACE_GRACE_MS);
+    this.selectedSlot = null;
+    this.drag = null;
+    this.preview = null;
+    this.activeTouch = null;
+    this.requestRender();
+  }
+
+  holdNoSpaceGrace(touchId) {
+    const ending = this.ending;
+    if (!ending || ending.phase !== 'grace') return;
+    ending.holding = true;
+    ending.holdTouchId = touchId;
+    if (ending.timer) {
+      clearTimeout(ending.timer);
+      ending.timer = null;
+    }
+  }
+
+  releaseNoSpaceGrace(touchId, dragged) {
+    const ending = this.ending;
+    if (!ending || ending.phase !== 'grace' || ending.holdTouchId !== touchId) return;
+    ending.holding = false;
+    ending.holdTouchId = null;
+    const now = nowMs();
+    if (dragged || ending.deadline - now <= 0) {
+      this.beginEndingFade(now);
+      return;
+    }
+    const remaining = Math.max(0, ending.deadline - now);
+    ending.timer = setTimeout(() => {
+      const current = this.ending;
+      if (!current || current.token !== ending.token || current.phase !== 'grace') return;
+      if (!current.holding) this.beginEndingFade(nowMs());
+    }, remaining);
+    this.requestRender();
+  }
+
+  releaseGraceFromCancel(dragged) {
+    const ending = this.ending;
+    const active = this.activeTouch;
+    if (!ending || ending.phase !== 'grace' || !active || ending.holdTouchId !== active.id) return;
+    this.releaseNoSpaceGrace(active.id, dragged);
+  }
+
+  beginEndingFade(at) {
+    const ending = this.ending;
+    if (!ending) return;
+    if (ending.timer) {
+      clearTimeout(ending.timer);
+      ending.timer = null;
+    }
+    ending.phase = 'fade';
+    ending.fadeStart = at;
+    ending.fadeMs = ending.timing.fadeMs;
+    const delayMs = ending.timing.panelDelayMs;
+    ending.panelAt = at + delayMs;
+    const token = ending.token;
+    ending.timer = setTimeout(() => this.finishEnding(token), delayMs);
+    this.selectedSlot = null;
+    this.drag = null;
+    this.preview = null;
+    this.activeTouch = null;
+    this.feedback = null;
+    if (this.runtime.sound) this.runtime.sound.play('gameover');
+    this.triggerHaptic('medium');
+    this.requestRender();
+  }
+
+  finishEnding(token) {
+    const ending = this.ending;
+    if (!ending || ending.token !== token || ending.phase !== 'fade') return;
+    this.cancelEnding();
+    this.overlay = ending.overlay;
+    this.pendingOverlay = null;
+    this.activeTouch = null;
+    this.requestRender();
   }
 
   /* ----------------------------- 模式与设置 ----------------------------- */
@@ -602,8 +743,6 @@ export class M0App {
         if (callout) sound.play('callout', callout.audio);
       }
       if (result.trayRefilled) sound.play('refill');
-    } else if (event.type === 'gameover') {
-      sound.play('gameover');
     } else if (event.type === 'mode' || event.type === 'rollover') {
       sound.play('ui');
     }
@@ -621,6 +760,7 @@ export class M0App {
     this.save = this.session.save;
     this.overlay = null;
     this.pendingOverlay = null;
+    this.cancelEnding();
     if (this.fx) this.fx.clear();
     this.selectedSlot = null;
     this.drag = null;
@@ -676,7 +816,7 @@ export class M0App {
     }
 
     if (result.gameOver) {
-      this.pendingOverlay = {
+      const payload = {
         type: 'gameover',
         mode: 'classic',
         score: result.scoreAfter,
@@ -688,7 +828,10 @@ export class M0App {
         piecesPlaced: this.engine.piecesPlaced,
         moves: this.engine.moves,
       };
-      // 最后一步也先让消除 / 飘分演完，再盖不可回看棋盘的结算遮罩。
+      const kind = endingKindFor(this.engine, result);
+      // 最后一步先让演出收束；无空间 / 步数终局按共享 ending-rules 走观察窗或渐暗。
+      if (kind) this.startEnding(kind, payload);
+      else this.pendingOverlay = payload;
       this.overlay = null;
     } else {
       this.overlay = null;
@@ -759,8 +902,8 @@ export class M0App {
       this.save.levels.current = null;
       this.save.levels.selected = level.id;
       this.persist();
-      if (this.runtime.sound) this.runtime.sound.play(won ? 'callout' : 'gameover', won ? 'big' : undefined);
-      this.pendingOverlay = {
+      if (won && this.runtime.sound) this.runtime.sound.play('callout', 'big');
+      const payload = {
         type: 'levelResult',
         levelId: level.id,
         won,
@@ -777,6 +920,13 @@ export class M0App {
         hasNext: Boolean(this.nextLevelId(level.id)),
         hint: level.hint,
       };
+      if (won) {
+        this.pendingOverlay = payload;
+      } else {
+        const kind = endingKindFor(this.engine, result) || 'moves';
+        this.pendingOverlay = null;
+        this.startEnding(kind, payload);
+      }
       this.overlay = null;
     } else {
       this.save.levels.current = this.engine.toJSON();
@@ -803,6 +953,24 @@ export class M0App {
 
   hintModel() {
     const now = Date.now();
+    if (this.ending) {
+      if (this.ending.phase === 'grace') {
+        return {
+          text: this.drag && this.drag.active
+            ? '没有空位了 · 松开后结束'
+            : '没有空位了 · 可拿起剩余木块查看，松手后结束',
+          color: '#6a3a08',
+          weight: '700',
+        };
+      }
+      if (this.ending.phase === 'fade') {
+        return {
+          text: this.ending.kind === 'no-space' ? '本局结束 · 慢慢看清最后的盘面' : '本局结束 · 正在结算',
+          color: '#6d4a2a',
+          weight: '600',
+        };
+      }
+    }
     // 正在拖动时，落点是否合法 / 能否消线优先于上一步残留的得分飘字。
     if (this.drag && this.drag.active) {
       if (this.drag.target) {
@@ -837,6 +1005,8 @@ export class M0App {
   /* ----------------------------- 输入状态机 ----------------------------- */
 
   cancelActiveTouch() {
+    const dragged = Boolean(this.drag && this.drag.active);
+    this.releaseGraceFromCancel(dragged);
     this.activeTouch = null;
     this.drag = null;
     this.preview = null;
@@ -884,10 +1054,19 @@ export class M0App {
     if (!touches || touches.length === 0) return;
     // 任意触摸都尝试解锁核心音效；探针 WebAudio 仅在点「测声音」时单独创建，避免双上下文常驻。
     if (this.runtime.sound) this.runtime.sound.unlock();
-    if (this.isInputLocked()) return;
     if (this.activeTouch) return;
     const source = touches[0];
     if (!Number.isFinite(source.x) || !Number.isFinite(source.y)) return;
+    const ending = this.ending;
+    let graceSlot = null;
+    if (ending) {
+      if (ending.phase !== 'grace') return;
+      const gracePoint = { x: source.x, y: source.y };
+      graceSlot = slotRects(this.layout.tray).find((rect) => pointInRect(gracePoint, rect) && this.engine.pieces[rect.index]);
+      if (!graceSlot) return;
+    } else if (this.isInputLocked()) {
+      return;
+    }
     const active = {
       id: source.id,
       startX: source.x,
@@ -897,6 +1076,27 @@ export class M0App {
       kind: 'none',
     };
     this.activeTouch = active;
+
+    if (graceSlot) {
+      // 观察窗仅开放剩余托盘木块拿起查看；棋盘 / 设置 / 页签仍锁住。
+      this.holdNoSpaceGrace(source.id);
+      active.kind = 'tray';
+      active.slot = graceSlot.index;
+      const shape = SHAPE_BY_ID[this.engine.pieces[graceSlot.index]];
+      this.drag = {
+        slot: graceSlot.index,
+        shapeId: shape.id,
+        active: false,
+        x: source.x,
+        y: source.y,
+        ghostLeft: 0,
+        ghostTop: 0,
+        target: null,
+      };
+      this.updateDragGeometry(source.x, source.y);
+      this.requestRender();
+      return;
+    }
 
     if (this.overlay) {
       active.kind = 'overlay';
@@ -1028,6 +1228,7 @@ export class M0App {
     }
     if (active.kind === 'tray') {
       const drag = this.drag;
+      const dragged = Boolean(drag && drag.active);
       this.activeTouch = null;
       let placed = false;
       if (drag && drag.active) {
@@ -1056,6 +1257,7 @@ export class M0App {
           if (this.runtime.sound) this.runtime.sound.play(this.selectedSlot === null ? 'ui' : 'select');
         }
       }
+      if (this.ending && this.ending.phase === 'grace') this.releaseNoSpaceGrace(active.id, dragged);
       this.requestRender();
       return;
     }

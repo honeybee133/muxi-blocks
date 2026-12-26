@@ -1,0 +1,88 @@
+{
+  "note": "Chromium wx 替身冒烟，不等于微信真机验证",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "viewport": "393x871 + 320x568",
+  "initial": {
+    "parityOk": true,
+    "levels": 12,
+    "offscreenMode": "ok"
+  },
+  "drag": {
+    "target": {
+      "row": 0,
+      "col": 0
+    },
+    "preview": {
+      "row": 0,
+      "col": 0,
+      "lines": 0,
+      "cells": 6
+    }
+  },
+  "coreSound": {
+    "unlocked": true,
+    "lastSfx": "drop",
+    "oscillators": 3
+  },
+  "invalidDrag": {
+    "hint": "这里放不下 · 松手退回"
+  },
+  "afterReload": {
+    "moves": 2,
+    "score": 9
+  },
+  "lifecycle": {
+    "life": {
+      "hide": 1,
+      "show": 1
+    },
+    "interruptions": {
+      "begin": 1,
+      "end": 1
+    },
+    "audioStateAfterInterrupt": "running"
+  },
+  "fxFrame": {
+    "nowOffset": 151,
+    "particles": 24,
+    "flashes": 1,
+    "rings": 1,
+    "shakes": 1,
+    "floats": [
+      "+4",
+      "+5",
+      "+10",
+      "开门红 +50"
+    ],
+    "callout": "开门红!",
+    "locked": true,
+    "pendingOverlay": false,
+    "lines": 1,
+    "score": 78
+  },
+  "gameOver": {
+    "steps": 58,
+    "moves": 62,
+    "score": 783,
+    "overlay": {
+      "score": 783,
+      "newBest": true,
+      "prevBest": 0,
+      "best": 783
+    },
+    "afterFx": {
+      "pendingOverlay": false,
+      "fxActive": false
+    }
+  },
+  "small": {
+    "width": 320,
+    "height": 568,
+    "boardW": 234,
+    "trayBottom": 468,
+    "hintBottom": 500,
+    "navBottom": 546,
+    "offscreen": "ok",
+    "parityOk": true
+  }
+}

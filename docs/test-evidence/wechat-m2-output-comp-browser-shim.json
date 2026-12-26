@@ -1,0 +1,102 @@
+{
+  "note": "Chromium wx 替身冒烟，不等于微信真机验证",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "viewport": "393x871 + 320x568",
+  "initial": {
+    "parityOk": true,
+    "levels": 12,
+    "offscreenMode": "ok"
+  },
+  "drag": {
+    "target": {
+      "row": 0,
+      "col": 0
+    },
+    "preview": {
+      "row": 0,
+      "col": 0,
+      "lines": 0,
+      "cells": 5
+    }
+  },
+  "coreSound": {
+    "unlocked": true,
+    "lastSfx": "drop",
+    "oscillators": 6,
+    "ambience": true,
+    "musicBus": 0.9,
+    "wind": true,
+    "ambientTimer": true,
+    "compressor": false,
+    "platformMode": "limiter",
+    "platformLimiter": true,
+    "platformGain": 7.6,
+    "masterGain": 7.6
+  },
+  "invalidDrag": {
+    "hint": "这里放不下 · 松手退回"
+  },
+  "afterReload": {
+    "moves": 2,
+    "score": 71
+  },
+  "lifecycle": {
+    "life": {
+      "hide": 1,
+      "show": 1
+    },
+    "interruptions": {
+      "begin": 1,
+      "end": 1
+    },
+    "audioStateAfterInterrupt": "running",
+    "appAudio": {
+      "state": "running",
+      "paused": false,
+      "timer": true
+    }
+  },
+  "fxFrame": {
+    "nowOffset": 154,
+    "particles": 24,
+    "flashes": 1,
+    "rings": 1,
+    "shakes": 1,
+    "floats": [
+      "+3",
+      "+4",
+      "+4",
+      "+10"
+    ],
+    "callout": null,
+    "locked": true,
+    "pendingOverlay": false,
+    "lines": 2,
+    "score": 92
+  },
+  "gameOver": {
+    "steps": 333,
+    "moves": 338,
+    "score": 3716,
+    "overlay": {
+      "score": 3716,
+      "newBest": true,
+      "prevBest": 0,
+      "best": 3716
+    },
+    "afterFx": {
+      "pendingOverlay": false,
+      "fxActive": false
+    }
+  },
+  "small": {
+    "width": 320,
+    "height": 568,
+    "boardW": 234,
+    "trayBottom": 468,
+    "hintBottom": 500,
+    "navBottom": 546,
+    "offscreen": "ok",
+    "parityOk": true
+  }
+}

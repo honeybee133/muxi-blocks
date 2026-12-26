@@ -1,0 +1,157 @@
+{
+  "note": "Chromium wx 替身冒烟，不等于微信真机验证",
+  "parityDriftAllowedForAudioRun": false,
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "viewport": "393x871 + 320x568",
+  "initial": {
+    "parityOk": true,
+    "levels": 12,
+    "offscreenMode": "ok"
+  },
+  "drag": {
+    "target": {
+      "row": 0,
+      "col": 0
+    },
+    "preview": {
+      "row": 0,
+      "col": 0,
+      "lines": 0,
+      "cells": 5
+    }
+  },
+  "coreSound": {
+    "unlocked": true,
+    "lastSfx": "drop",
+    "oscillators": 6,
+    "ambience": true,
+    "musicBus": 0.9,
+    "wind": true,
+    "ambientTimer": true,
+    "compressor": false,
+    "platformMode": "shaper",
+    "platformShaper": true,
+    "platformGain": 7.6,
+    "masterGain": 0.95,
+    "shaperCurveLength": 8193,
+    "shaperOversample": "2x"
+  },
+  "invalidDrag": {
+    "hint": "这里放不下 · 松手退回"
+  },
+  "afterReload": {
+    "moves": 2,
+    "score": 9
+  },
+  "lifecycle": {
+    "life": {
+      "hide": 1,
+      "show": 1
+    },
+    "interruptions": {
+      "begin": 1,
+      "end": 1
+    },
+    "audioStateAfterInterrupt": "running",
+    "appAudio": {
+      "state": "running",
+      "paused": false,
+      "timer": true
+    }
+  },
+  "fxFrame": {
+    "nowOffset": 152,
+    "particles": 24,
+    "flashes": 1,
+    "rings": 1,
+    "shakes": 1,
+    "floats": [
+      "+3",
+      "+3",
+      "+10",
+      "开门红 +50"
+    ],
+    "callout": "开门红!",
+    "locked": true,
+    "pendingOverlay": false,
+    "lines": 1,
+    "score": 75
+  },
+  "gameOver": {
+    "steps": 76,
+    "moves": 80,
+    "score": 902,
+    "overlay": {
+      "type": "gameover",
+      "mode": "classic",
+      "score": 902,
+      "newBest": true,
+      "prevBest": 0,
+      "best": 902,
+      "lines": 32,
+      "maxCombo": 4,
+      "piecesPlaced": 80,
+      "moves": 80
+    },
+    "afterFx": {
+      "pendingOverlay": false,
+      "fxActive": false
+    }
+  },
+  "m2Ui": {
+    "overlay": "settings",
+    "prefs": {
+      "muted": false,
+      "sfx": true,
+      "ambience": true,
+      "haptics": true,
+      "reduceMotion": false,
+      "tone": "honey",
+      "seenHowTo": false
+    },
+    "reduced": false,
+    "soundPrefs": {
+      "muted": false,
+      "sfx": true,
+      "ambience": true
+    },
+    "confirm": "confirmRestart",
+    "afterConfirm": {
+      "overlay": null,
+      "moves": 0,
+      "score": 0
+    },
+    "toggles": [
+      {
+        "id": "sfx",
+        "offValue": false,
+        "stored": false
+      },
+      {
+        "id": "ambience",
+        "offValue": false,
+        "stored": false
+      },
+      {
+        "id": "haptics",
+        "offValue": false,
+        "stored": false
+      },
+      {
+        "id": "reduceMotion",
+        "offValue": true,
+        "stored": true
+      }
+    ]
+  },
+  "small": {
+    "width": 320,
+    "height": 568,
+    "boardW": 234,
+    "trayBottom": 468,
+    "hintBottom": 500,
+    "navBottom": 546,
+    "offscreen": "ok",
+    "parityOk": true
+  }
+}

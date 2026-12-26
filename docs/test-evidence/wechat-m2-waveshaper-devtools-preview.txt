@@ -1,0 +1,49 @@
+木息方块 · M2 微信端静态 tanh WaveShaper 输出补偿（包 0.3.3）· 验证与预览证据
+====================================================================================
+时间：2026-12-26 22:00–22:15（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+用户复测 0.3.2（master×8 → DynamicsCompressor(-3dB/20:1)）仍反馈：仍然偏小。
+离线 OfflineAudioContext 测量发现：压缩器起音段会额外压低 ui/drop 短音（仅比 App 基线 +1/+3 dB），
+refill/callout/clear 才正常放大。因此 0.3.3 不使用任何动态压缩器。
+
+实现修改（仅 minigame/src/platform/sound-engine.js 平台输出级 + 测试 / 文档）：
+  - 共享 App SoundEngine 的合成、原音量、原包络、sfxBus/musicBus/wind、自然声景与 master .95 完全保留
+  - 生产默认：master(.95) → 平台 WaveShaper(curve[i]=tanh(8*x), 8193点, oversample 2x) → destination
+  - 小信号增益约 7.6（×8）；输出严格限制在 ±1 内，无起音 / 释放 / 状态
+  - 无压缩器（0.3.2 的 DynamicsCompressor 已删除）；共享对象无 compressor
+  - 无 createWaveShaper 或构造 / 重接失败：回退直连 master .95×4=3.8，不重复连接 destination
+  - compensation:false 仅供共享层 parity；生产 runtime 默认 true
+  - 静音 / 音效 / 声景仍由共享 _applyGains 控制
+
+离线数字响度（详见 wechat-m2-waveshaper-loudness-probe.txt）：
+  - ui 短时 RMS -45.8 → -27.8 dBFS（+18 dB）；峰值 -30.7 → -12.8
+  - drop 短时 RMS -27.7 → -11.4（+16.3 dB）；峰值 -14.1 → -0.7
+  - callout opening 短时 RMS -27.9 → -10.6（+17.3 dB）；峰值 -17.2 → -1.8
+  - clear 全清峰值约 +0.5 dBFS（浮点输出，会受输出设备削波），短时 RMS -2.5
+
+自动验证：
+  - 音频相关定向测试 31/31 通过：
+      sound-engine 7（共享层 parity + 生产 tanh shaper 曲线 / 路由 / 无压缩器 / 降级 / 生命周期）
+      runtime 6 + fx 8 + input-math 4 + layout 6
+  - 并发共享核心漂移：本轮其它任务修改了 game/src/core/engine.js / ending-rules 等，冻结 parity 基线尚未更新，
+    完整 npm run check 为 44/46（失败仅 parity.test 旧基线与 session 每日贪心终局，与音频无关；未改这些规则 / 基线）。
+  - Chromium wx 替身冒烟以 SMOKE_ALLOW_PARITY_DRIFT=1 跑音频专项（仅跳过规则 parity 断言，其它全执行）通过：
+      coreSound { unlocked:true, lastSfx:"drop", oscillators:6, ambience:true, musicBus:0.9, wind:true,
+                  ambientTimer:true, compressor:false, platformMode:"shaper", platformShaper:true,
+                  platformGain:7.6, masterGain:0.95, shaperCurveLength:8193, shaperOversample:"2x" }
+      lifecycle { state:"running", paused:false, timer:true }
+      拖放 / 点选 / 非法 / 刷新续玩 / FX 抓帧 @147ms / 终局 / 重开正常
+      报告 parityDriftAllowedForAudioRun=true 已留档
+  - 证据：wechat-m2-waveshaper-browser-shim.json/.txt、wechat-m2-waveshaper-loudness-probe.json/.txt
+
+官方 CLI preview：
+  - 22:15:19 成功；TOTAL 218.8 KB / 224,014 Byte
+  - 新二维码：minigame/artifacts/m2-waveshaper-qr.jpg（会过期）
+  - 0.3.2 m2-output-comp-qr 及更早码均过时
+
+结论边界：
+  - 0.3.3 尚未在荣耀真机听测，不宣称真机已解决。
+  - 本版把轻提示 / 落子的数字短时 RMS 提升约 10–18 dB，峰值接近满幅；高电平会软饱和。
+  - 若真机这版仍小，代码侧已接近满幅，优先检查荣耀系统“应用音量单独调节 / 微信媒体音量”与输出路由，
+    而不是继续修改共享 App 音效配方。

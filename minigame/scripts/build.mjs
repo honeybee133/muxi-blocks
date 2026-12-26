@@ -67,7 +67,7 @@ for (const name of ['fredoka-600.woff2', 'fredoka-700.woff2', 'Fredoka-OFL.txt']
 cpSync(join(root, 'game.json'), join(dist, 'game.json'));
 
 const projectConfig = {
-  description: '木息方块 · 微信小游戏 M4 自动硬化（经典、12 关闯关、教学、五木色、内存回退与生产包）',
+  description: '木息方块 · 微信小游戏 0.8.0（同步 App/APK v1.9.0：经典与闯关、慢结束节奏、教学、五木色）',
   packOptions: { ignore: [], include: [] },
   setting: {
     urlCheck: true,

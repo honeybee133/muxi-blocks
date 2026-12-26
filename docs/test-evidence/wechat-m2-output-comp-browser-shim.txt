@@ -1,0 +1,28 @@
+木息方块 · 微信小游戏 M0 诊断报告
+生成时间: 2026-12-26T13:57:38.898Z
+设备: HONOR 浏览器替身（非真机） · Android 15 · Chromium 替身 · 微信 dev-shim
+环境: 基础库 browser-shim · 393×871 · DPR 2→2 · 版本 develop
+屏幕: 393×871 逻辑像素，物理像素比 2，渲染比 2，安全区上 32/下 16
+
+[自动探针]
+共享内核对拍: 通过（与 Node 冻结基线比较）
+经典: 86 手 / 971 分 / 37 线 / 清风整理 0 次 / 收尾 1 次 / 结束=true
+每日(2026-12-26): 109 手 / 1138 分 / 46 线 / 结束=true
+快照往返: 一致
+对拍耗时: 17.3 ms
+BigInt 64 位掩码: 可用
+Canvas 2D: 可用；离屏静态缓存: 可用（createCanvas(offScreen)）
+本地存储: 读写删一致
+Fredoka: 未加载（返回空值），使用系统字体
+闯关内核参考解: 12/12
+
+[人工确认项：以下仅表示已尝试调用，不代表已听到/感到/看到]
+WebAudio: result=called state=running available=true error=无
+触感: result=called available=true error=无
+转发: result=called available=true registered=true error=无
+
+[生命周期]
+后台 0 次 / 返回 0 次；音频中断开始 0 次 / 结束 0 次
+渲染异常: 无
+
+说明: 本报告仅用于 M0 真机兼容性走查，不含账号、AppSecret 或设备唯一标识。

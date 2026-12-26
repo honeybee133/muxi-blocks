@@ -1,0 +1,15 @@
+木息方块 · M3 第一阶段（包 0.5.0：12 关闯关 UI）验证证据
+时间：2026-12-26 23:00–23:12（Asia/Shanghai）
+环境：Windows + 微信开发者工具 Stable（CLI preview 端口 20071）；AppID wxd2653e9dab0de5c5
+
+- npm run check：41/41 通过（构建 + verify-dist + layout/session/parity/sound/fx 等单测）
+- Chromium wx 替身完整冒烟：通过（无 drift 放行）
+  - 经典链路与 M2 设置 / 重开确认 / 消线 FX / 音频基线不回退
+  - 三页签 经典 / 闯关 / 探针；两章 12 关选关页
+  - 1-1 共享参考解 → 通关 3 星、124 分、首次通关；写 levels.records / 清 current
+  - 下一关 1-2 → 刷新续玩 1-2；1-1 三星保留
+  - 1-1 三步步数耗尽 → failed/moves；0 星；纪录不被覆盖；重试回固定初始 0 手
+  - 关卡内设置 → 重开确认 → 新局 0 手；纪录保留
+- 截图：docs/screenshots/minigame-m3-levels/（4 张，Chromium 替身）
+- 官方 preview：249.2 KB / 255,161 Byte；新二维码 minigame/artifacts/m3-levels-qr.jpg
+- 未真机复测；上一版及各历史二维码过时

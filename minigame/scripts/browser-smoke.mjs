@@ -615,7 +615,77 @@ try {
     };
   });
   assert.equal(finished.gameOver, true, '最小闭环应能自然走到结束');
-  await page.waitForFunction(() => window.__MUXI_M0__.overlay !== null, null, { timeout: 6000 });
+  // v1.9.0 终局节奏：先 1.5 秒观察窗（可拿起剩余木块），松手后 3 秒渐暗，再显示结算。
+  await page.waitForFunction(() => {
+    const app = window.__MUXI_M0__;
+    return app.ending && app.ending.phase === 'grace';
+  }, null, { timeout: 3000 });
+  const slowGraceStart = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    return { kind: app.ending.kind, phase: app.ending.phase, overlay: app.overlay, remaining: app.engine.pieces.filter(Boolean).length, timing: { ...app.ending.timing } };
+  });
+  assert.equal(slowGraceStart.kind, 'no-space');
+  assert.equal(slowGraceStart.phase, 'grace');
+  assert.equal(slowGraceStart.overlay, null);
+  assert.ok(slowGraceStart.remaining > 0);
+  assert.deepEqual(slowGraceStart.timing, { kind: 'no-space', graceMs: 1500, fadeMs: 3000, panelDelayMs: 3000 });
+  await page.waitForTimeout(650);
+  const slowGraceMid = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    return { phase: app.ending && app.ending.phase, overlay: app.overlay, locked: app.isInputLocked() };
+  });
+  assert.deepEqual(slowGraceMid, { phase: 'grace', overlay: null, locked: true });
+  const holdPoint = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    const index = app.engine.pieces.findIndex(Boolean);
+    const layout = app.layout;
+    const gap = Math.max(6, Math.round(layout.tray.h * 0.085));
+    const slotW = (layout.tray.w - gap * 2) / 3;
+    return { x: layout.tray.x + index * (slotW + gap) + slotW / 2, y: layout.tray.y + layout.tray.h / 2 };
+  });
+  await page.mouse.move(holdPoint.x, holdPoint.y);
+  await page.mouse.down();
+  await page.mouse.move(holdPoint.x, holdPoint.y - 34, { steps: 4 });
+  await settle(50);
+  await page.waitForTimeout(1700);
+  const slowHeld = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    return { phase: app.ending && app.ending.phase, holding: app.ending && app.ending.holding, overlay: app.overlay, dragActive: Boolean(app.drag && app.drag.active), target: app.drag && app.drag.target, hint: app.hintModel().text, timing: app.ending && app.ending.timing, token: app.ending && app.ending.token, reduce: app.reducedMotion, activeId: app.activeTouch && app.activeTouch.id, holdId: app.ending && app.ending.holdTouchId };
+  });
+  assert.equal(slowHeld.phase, 'grace', '按住剩余木块超过 1.5 秒也不得开始渐暗');
+  assert.equal(slowHeld.holding, true);
+  assert.equal(slowHeld.dragActive, true);
+  assert.equal(slowHeld.target, null);
+  assert.equal(slowHeld.overlay, null);
+  assert.match(slowHeld.hint, /松开后结束/);
+  await page.mouse.up();
+  // 渐暗期间 rAF 持续排队，不能用等待 renderPending=false 的 settle（否则会等到渐暗结束才返回）。
+  await page.waitForTimeout(60);
+  const slowFadeStart = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    return { phase: app.ending && app.ending.phase, kind: app.ending && app.ending.kind, fadeMs: app.ending && app.ending.fadeMs, overlay: app.overlay, fadeStart: app.ending && app.ending.fadeStart, panelAt: app.ending && app.ending.panelAt };
+  });
+  assert.equal(slowFadeStart.phase, 'fade');
+  assert.equal(slowFadeStart.kind, 'no-space');
+  assert.equal(slowFadeStart.fadeMs, 3000);
+  assert.equal(slowFadeStart.overlay, null);
+  const fadeWaitFrom = Date.now();
+  await page.waitForTimeout(850);
+  const slowFadeMid = await page.evaluate(() => {
+    const app = window.__MUXI_M0__;
+    const progress = (app.frameNow - app.ending.fadeStart) / app.ending.fadeMs;
+    return { phase: app.ending.phase, overlay: app.overlay, progress: Math.round(progress * 100) / 100, renders: app.renderErrors.length };
+  });
+  assert.equal(slowFadeMid.phase, 'fade');
+  assert.equal(slowFadeMid.overlay, null);
+  assert.ok(slowFadeMid.progress > 0 && slowFadeMid.progress < 1, '渐暗进度应处于 0–1 之间');
+  assert.equal(slowFadeMid.renders, 0);
+  await shot('v190-no-space-fade.png');
+  await page.waitForFunction(() => window.__MUXI_M0__.overlay !== null, null, { timeout: 5000 });
+  const slowFadeElapsed = Date.now() - fadeWaitFrom;
+  assert.ok(slowFadeElapsed >= 2800, `松手后应等待约 3 秒渐暗再出结算，实际 ${slowFadeElapsed}ms`);
+  await page.waitForTimeout(480);
+  const slowEnding = { grace: slowGraceStart, graceMid: slowGraceMid, held: slowHeld, fadeStart: slowFadeStart, fadeMid: slowFadeMid, fadeElapsedMs: slowFadeElapsed };
   await settle(80);
   const gameOverView = await page.evaluate(() => {
     const app = window.__MUXI_M0__;
@@ -1028,6 +1098,7 @@ try {
       viewport: '393x871 + 320x568',
       onboarding: { firstRun, howtoDone, helpFromSettings, smallHowto: { overlay: smallHowto.overlay, page: smallHowto.page, panelFits: smallHowto.panelFits } },
       toneCycles: uiState.toneCycles,
+      slowEnding,
       initial: { parityOk: initial.parityOk, levels: initial.levels, offscreenMode: initial.offscreenMode },
       drag: { target: dragging.target, preview: dragging.preview },
       coreSound: {

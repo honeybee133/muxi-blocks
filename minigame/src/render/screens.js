@@ -75,6 +75,27 @@ export function renderApp(app) {
 
   if (app.screen === 'diag') drawDiagnostics(app);
   else drawPlay(app);
+  drawEndingVeil(app);
+}
+
+/** 终局渐暗：走向无空间时保留 3 秒看清最后盘面；不使用位移，减少动态下仍保留。 */
+function drawEndingVeil(app) {
+  const ending = app.ending;
+  if (!ending || ending.phase !== 'fade') return;
+  const progress = clamp((app.frameNow - ending.fadeStart) / Math.max(1, ending.fadeMs), 0, 1);
+  if (progress <= 0) return;
+  const { ctx, layout } = app;
+  const cx = layout.width * 0.5;
+  const cy = layout.height * 0.34;
+  const radius = Math.max(layout.width, layout.height) * 0.86;
+  const veil = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  veil.addColorStop(0, `rgba(45,25,9,${0.6 * progress})`);
+  veil.addColorStop(0.72, `rgba(20,10,4,${0.9 * progress})`);
+  veil.addColorStop(1, `rgba(9,4,1,${0.96 * progress})`);
+  ctx.save();
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, 0, layout.width, layout.height);
+  ctx.restore();
 }
 
 function drawBrand(ctx, app) {
@@ -87,7 +108,7 @@ function drawBrand(ctx, app) {
   const badgeX = h.x + titleW + 9;
   const badgeY = h.y + h.h / 2 - 10;
   drawPill(ctx, badgeX, badgeY, badgeW, 20, 'rgba(70,38,15,0.78)');
-  drawText(ctx, 'M4', badgeX + badgeW / 2, badgeY + 10.5, { size: 11, weight: '700', color: '#ffe7a8', align: 'center', stack });
+  drawText(ctx, 'v1.9', badgeX + badgeW / 2, badgeY + 10.5, { size: 10.5, weight: '700', color: '#ffe7a8', align: 'center', stack });
 }
 
 function drawPlay(app) {
@@ -754,7 +775,7 @@ function drawDiagnostics(app) {
   const w = layout.hud.w;
   const top = layout.header.y + layout.header.h + 12;
   drawText(ctx, '兼容性探针', x, top + 10, { size: 19, weight: '700', color: INK.dark, stack: fontStack });
-  drawText(ctx, 'M4 · 稳定与生产', x + w, top + 11, { size: 11, weight: '600', color: INK.soft, align: 'right', stack: fontStack });
+  drawText(ctx, 'v1.9 · 同步最新规则', x + w, top + 11, { size: 11, weight: '600', color: INK.soft, align: 'right', stack: fontStack });
 
   const envLines = app.diagEnvLines();
   const envOpts = { size: 11.3, weight: '400', stack: fontStack };

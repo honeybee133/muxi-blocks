@@ -1,0 +1,28 @@
+木息方块 · 离线数字响度测量（Chromium OfflineAudioContext，非 wx 真机）
+=====================================================================
+日期：2026-12-26
+脚本：minigame/scripts/audio-loudness-probe.mjs
+输入：直接加载 game/src/ui/audio.js 的共享 App SoundEngine（真实振荡器 / 噪声 / 包络）
+指标：峰值 dBFS / 100ms 最大短时 RMS dBFS（浮点离线输出；wx / 设备最终可能削波）
+
+音效                 App基线             0.3.2 master×8+压缩器    0.3.3 tanh(8x) WaveShaper
+ui                   -30.7 / -45.8       -29.7 / -42.8           -12.8 / -27.8
+drop                 -14.1 / -27.7       -11.6 / -22.0            -0.7 / -11.4
+refill               -24.9 / -34.2        -6.1 / -15.7            -7.4 / -16.3
+callout:opening      -17.2 / -27.9         0.1 /  -9.6            -1.8 / -10.6
+clear:1线            -12.1 / -24.3         0.6 / -10.4            -0.3 /  -7.9
+clear:4线             -1.6 / -13.9         1.5 /  -7.6             0.1 /  -2.6
+clear:全清            -1.9 / -13.3         2.0 /  -7.2             0.5 /  -2.5
+gameover             -14.2 / -21.8         0.5 /  -7.5            -0.8 /  -5.6
+
+发现：
+  - 0.3.2 的 DynamicsCompressor 虽设 threshold -3dB / ratio20，实际对短 ui/drop 的起始段产生压低：
+    master.gain=7.6，ui 却仅比基线高 1 dB、drop 仅高 3 dB；refill/callout/clear 才接近预期放大。
+    这解释了用户 0.3.2 真机“仍然偏小”的反馈；离线渲染复现并量化了该问题。
+  - 0.3.3 改为静态 WaveShaper y=tanh(8x)（8193 点、2x oversample），无 attack/release 状态：
+    ui 峰 +17.9 dB / 短时RMS +18 dB；drop 峰 +13.4 dB / RMS +16.3 dB；
+    callout 峰 +15.4 dB / RMS +17.3 dB；refill 峰 +17.5 dB / RMS +17.9 dB。
+  - 高电平 clear 因软削波只提升约 2–11 dB，峰值接近满幅（0~+0.5 dB 浮点）。
+  - 0.3.3 的拐点后为可闻软饱和；共享合成事件序列不变（compensation:false parity 独立验证）。
+
+完整原始数据：wechat-m2-waveshaper-loudness-probe.json

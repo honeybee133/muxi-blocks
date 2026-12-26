@@ -1,0 +1,38 @@
+木息方块 · 微信小游戏 M1 · 自动验证与官方开发者工具编译证据
+==========================================================
+时间：2026-12-26 19:50–20:01（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；服务端口 20071；AppID wxd2653e9dab0de5c5
+项目目录：F:\Working\Muxi Block\muxi-blocks\minigame\dist
+
+一、自动验证
+----------------------------------------------
+npm run check: 通过
+  - 构建成功（M1，package 0.2.0）
+  - verify-dist 通过：语法解析、无业务网络调用、无 ?? / ?. / 逻辑赋值残留
+  - 35 项小游戏单测通过：
+      layout 6 / input-math 4 / parity 3 / runtime 6 / session 12 / sound-engine 4
+  - 原网页版测试：79 项在 M1 修改前通过；本轮未改 game/src/core 或 store.js
+node scripts/browser-smoke.mjs: 通过
+  - Chromium wx 替身，不是微信运行时
+  - 结果含 coreSound：unlocked=true, lastSfx=drop, oscillators=3
+  - 拖放 / 点选 / 非法拖放 / 刷新续玩 / 结算重开 / 兼容探针仍通过
+  - 报告：wechat-m1-browser-shim.json / wechat-m1-browser-shim.txt
+
+二、官方 CLI preview（M1 产物 + M1 会话 / 音效接线）
+----------------------------------------------
+命令（输出重启在 20:01:13）：
+  cli.bat preview --project "...\minigame\dist" --port 20071 --lang zh \
+    --qr-format image --qr-output "...\artifacts\m1-preview-qr.png" \
+    --info-output "...\artifacts\m1-preview-info.json"
+输出：
+  √ 使用 AppID: wxd2653e9dab0de5c5
+  √ preview
+  TOTAL 187.2 KB / 191,719 Byte
+产物：
+  - minigame/artifacts/m1-preview-qr.jpg（文件头 FF D8 FF，20:01:13 生成；会过期）
+  - wechat-m1-preview-info.json
+
+结论边界：
+  - 以上只证明 M1 构建、自动测试、Chromium 替身路径与官方工具编译 / 打包通过；
+  - 荣耀真机已通过的结论属于 M0（见 wechat-m0-honor.md）；
+  - M1 新接入的正式核心音效与事件接线尚未在荣耀上重测，不写为真机通过。
