@@ -175,7 +175,7 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 ANDROID_HOME=/opt/android-sdk \
 
 ## 11. 当前分支增量验收：分数自动难度与连锁手牌（`feat/score-difficulty-chain`）
 
-- 设计说明见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；本轮不改版本号、Android 资产与 `release/`。
+- 设计说明见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；本轮不改版本号与 Android 资产；网页版发布文件 `release/muxi-blocks-v1.8.0.html` / `.zip` 已同步更新用于 Pages 在线部署，APK 仍为旧版。
 - **单元测试：79 / 79 通过**（`engine.test.js` 54 + `store.test.js` 9 + `levels.test.js` 16），见 [`test-evidence/unit-tests.txt`](test-evidence/unit-tests.txt)。新增 10 项覆盖：6 档阈值、形状权重单调与全形状正权重、各档形状覆盖、6 档可消线/连锁整块消除校验、高分档清风收尾上限/冷却、连锁构造与规则、防卡死解锁、快照兼容、跨档补牌与跨多档落点。
 - **端到端验收：14 / 14 组通过**，见 [`test-evidence/e2e.txt`](test-evidence/e2e.txt)。新增「连锁手牌：锁链、整块消除、逐块解锁与刷新恢复」；原「清风：收尾清屏与整理发牌」的死局夹具仍移走 1 格并继续，因连锁掷骰改变 RNG 序列，新手牌由 `['l3-d','s-h','l4-c']` 更新为确定性的 `['z-h','l3-d','t-right']`。
 - **整局真实点击试玩（seed 31）通过**：**158 步、1652 分、68 条线、最高连击 5、37 秒**，途中进入第 3 档并完成连锁手牌；见 [`test-evidence/playthrough.txt`](test-evidence/playthrough.txt)。
