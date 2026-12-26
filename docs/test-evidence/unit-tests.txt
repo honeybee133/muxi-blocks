@@ -5,11 +5,14 @@
 
  RUN  v3.2.7 /root/workspace/muxi-blocks/game
 
- ✓ tests/store.test.js (6 tests) 13ms
- ✓ tests/engine.test.js (44 tests) 777ms
+ ✓ tests/store.test.js (9 tests) 28ms
+ ✓ tests/levels.test.js (16 tests) 69ms
+ ✓ tests/engine.test.js (54 tests) 2182ms
+   ✓ 分数自动难度与连锁手牌 > 每个档位的补牌仍只生成 30 种启用形状，且固定种子抽样都能覆盖全部 30 种  838ms
+   ✓ 随机性、公平性与持久化 > 模糊测试：多局随机落子过程中，补牌后永远至少有一块能放（除非结束）  421ms
 
- Test Files  2 passed (2)
-      Tests  50 passed (50)
-   Start at  00:56:22
-   Duration  1.53s (transform 185ms, setup 0ms, collect 281ms, tests 790ms, environment 1ms, prepare 363ms)
+ Test Files  3 passed (3)
+      Tests  79 passed (79)
+   Start at  11:50:44
+   Duration  3.10s (transform 401ms, setup 0ms, collect 799ms, tests 2.28s, environment 1ms, prepare 527ms)
 

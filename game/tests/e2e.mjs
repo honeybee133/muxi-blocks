@@ -167,7 +167,15 @@ async function waitUnlocked(page, timeout = 4500) {
   await page.waitForFunction(
     () => {
       const s = window.__MUXI__?.snapshot();
-      return Boolean(s) && (!s.locked || s.overlayStack.includes('gameover') || s.classic.gameOver || s.daily.gameOver);
+      return (
+        Boolean(s) &&
+        (!s.locked ||
+          s.overlayStack.includes('gameover') ||
+          s.overlayStack.includes('level-result') ||
+          s.classic.gameOver ||
+          s.daily.gameOver ||
+          (s.levels && s.levels.status !== 'playing'))
+      );
     },
     null,
     { timeout },
@@ -1451,7 +1459,7 @@ async function testSweepAndRescue() {
 
   // --- 清风整理：死局盘面补牌前移走少量挡路木块，给出可消线的新手牌 ---
   // 该盘面在 v1.8 的 30 种形状下仍无任何可消线三连；放置 t-down 后第三块用完触发补牌，
-  // 清风整理移走 1 格并返回 l3-d / s-h / l4-c 三块可消线形状（确定性 rngState 夹具）。
+  // 清风整理移走 1 格并返回 z-h / l3-d / t-right 三块可消线形状（确定性 rngState 夹具）。
   save = saveWith({
     prefs: { muted: true, seenHowTo: true, tone: 'honey' },
     stats: { best: 1500, games: 1, maxCombo: 5, totalLines: 52, totalPieces: 116 },
@@ -1513,9 +1521,101 @@ async function testSweepAndRescue() {
     '触发清风整理时应至少移走 1 格木块',
   );
   assert.equal(s.classic.board.filter(Boolean).length, beforeFilled + 3, '放下 4 格并移走 1 格');
-  assert.deepEqual(s.classic.pieces, ['l3-d', 's-h', 'l4-c'], '清风整理后应发可消线的新形状手牌');
+  assert.deepEqual(s.classic.pieces, ['z-h', 'l3-d', 't-right'], '清风整理后应发可消线的新形状手牌');
   const tileCount = await page.locator('.cell .tile').count();
   assert.equal(tileCount, s.classic.board.filter(Boolean).length, '被清风整理移走的木块应从盘面 DOM 消失');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/* ========================================================================== */
+/* 7c. 连锁手牌：锁链、整块消除、逐块解锁、刷新恢复                              */
+/* ========================================================================== */
+async function testChainTray() {
+  const chainCells = [];
+  for (const r of [0, 2, 4]) for (let c = 0; c < 5; c += 1) chainCells.push([r, c]);
+  // 8 个不参与消线的余块，避免清风收尾把后续连锁目标行清掉
+  for (const r of [5, 6]) for (let c = 4; c < 8; c += 1) chainCells.push([r, c]);
+  const save = saveWith({
+    prefs: { muted: true, seenHowTo: true, tone: 'honey' },
+    stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 },
+    classic: {
+      best: 0,
+      baseline: 0,
+      engine: engineWith({
+        board: boardOf(chainCells, 300),
+        pieces: ['h3', 'h3', 'h3'],
+        chain: { active: 0 },
+        trayNo: 3,
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        lines: 0,
+        piecesPlaced: 12,
+        moves: 12,
+        nextTileId: 400,
+        openingClaimed: true,
+      }),
+    },
+  });
+  const { context, page, errors } = await openPage(save);
+  let s = await snapshot(page);
+  assert.equal(s.classic.chain.active, 0, '夹具应以连锁第 1 块开始');
+  assert.doesNotMatch(await page.textContent('#mode-note'), /难度/, '不应显示难度档位提示');
+  assert.equal(await page.locator('.tray-slot.is-chain-active').count(), 1);
+  assert.equal(await page.locator('.tray-slot.is-chain-locked').count(), 2);
+  assert.equal(await page.locator('.tray-slot').nth(0).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), true, '连锁第 2 块应被锁住');
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true, '连锁第 3 块应被锁住');
+  assert.match(await page.locator('.tray-slot').nth(1).getAttribute('aria-label'), /连锁中/);
+
+  // 选中活动块，先点一个合法但不会消线的位置：应被拒绝、不扣手牌、不加分
+  let p = await centerOf(page, '.tray-slot', 0);
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(80);
+  p = await centerOf(page, '.cell', 8); // (1,0)，h3 落在第 1 行不会消线
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(120);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 0, '未整块消除的连锁落子不应加分');
+  assert.deepEqual(s.classic.pieces, ['h3', 'h3', 'h3'], '未整块消除时手牌原样退回');
+  assert.deepEqual(s.classic.chain, { active: 0 }, '连锁状态不应推进');
+  assert.match(await page.textContent('#hint-text'), /连锁中.*整块消除/);
+
+  // 点 (0,6) 让 h3 落在 (0,5)，补满第 0 行并整块消除
+  p = await centerOf(page, '.cell', 6);
+  await page.mouse.click(p.x, p.y);
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 13, '消 1 行：3 格基础分 + 10 连线奖励');
+  assert.deepEqual(s.classic.chain, { active: 1 });
+  assert.equal(s.classic.pieces[0], null);
+  assert.equal(await page.locator('.tray-slot.is-chain-active').count(), 1);
+  assert.equal(await page.locator('.tray-slot.is-chain-locked').count(), 1);
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true);
+
+  // 刷新页面：连锁进度与解锁状态应恢复
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(420);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 13);
+  assert.deepEqual(s.classic.chain, { active: 1 });
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true);
+
+  // 继续按顺序整块消除第 2、3 块
+  await tapPlace(page, 1, 22); // (2,6) -> h3 落在 (2,5)，补满第 2 行
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 36, '连击 2：3 + 10×2 = 23');
+  assert.deepEqual(s.classic.chain, { active: 2 });
+  await tapPlace(page, 2, 38); // (4,6) -> h3 落在 (4,5)，补满第 4 行
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 69, '连击 3：3 + 10×3 = 33');
+  assert.equal(s.classic.pieces.filter(Boolean).length, 3, '三块连锁完成后应正常补牌');
+  assert.ok(s.classic.chain === null || s.classic.chain.active === 0, '补牌后旧连锁状态应清空或从新连锁第 1 块开始');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1645,6 +1745,206 @@ async function testKeyboardAndSmallFlows() {
 }
 
 /* ========================================================================== */
+/* 13. 闯关模式：选关、目标 HUD、通关、重试、下一关、返回经典与失败                     */
+/* ========================================================================== */
+async function testLevelsMode() {
+  const classicBoard = boardOf([[4, 4], [4, 5]], 50);
+  const classicEngine = engineWith({ board: classicBoard, pieces: ['v3', 'sq2', 'dot'], score: 2, nextTileId: 60 });
+  const save = saveWith({
+    activeMode: 'classic',
+    classic: { best: 42, engine: classicEngine },
+  });
+  const { context, page, errors } = await openPage(save);
+
+  // 从模式栏进入闯关，弹出 12 关选关面板
+  await page.click('#tab-levels');
+  await waitOverlay(page, 'levels');
+  assert.equal(await page.locator('.level-card').count(), 12);
+  assert.equal(await page.locator('.level-chapter').count(), 2);
+  let s = await snapshot(page);
+  assert.equal(s.activeMode, 'levels');
+  assert.equal(s.levels.levelId, '1-1');
+  assert.match(await page.textContent('#levels-summary'), /已通关 0\/12 关/);
+
+  // 选 1-1：固定盘面、固定手牌与目标 HUD
+  await page.click('.level-card[data-level-id="1-1"]');
+  await waitOverlayGone(page, 'levels');
+  s = await snapshot(page);
+  assert.equal(s.activeMode, 'levels');
+  assert.equal(s.levels.levelId, '1-1');
+  assert.deepEqual(s.levels.pieces, ['h3', 'v3', 'sq2']);
+  assert.equal(s.levels.moves, 0);
+  assert.equal(s.levels.board.filter(Boolean).length, 5);
+  assert.match(await page.textContent('#mode-note'), /第 1\/12 关 · 消除 1 线/);
+  assert.equal(await page.textContent('#hud-score-label'), '第 1/12 关');
+  assert.equal(await page.textContent('#best-label'), '剩余');
+  assert.equal(await page.textContent('#best'), '3');
+  assert.equal(await page.textContent('#hud-combo-label'), '目标进度');
+  assert.equal(await page.textContent('#combo'), '0/1');
+  assert.equal(await page.locator('#tab-levels.is-active').count(), 1);
+
+  // 放下横三补满第一行：通关 / 3 星 / 胜利弹层
+  await tapPlace(page, 0, 6); // 点击第 1 行第 7 列，横三落在 (0,5)
+  await waitOverlay(page, 'level-result');
+  await page.waitForSelector('#level-result.is-open');
+  s = await snapshot(page);
+  assert.equal(s.levels.status, 'won');
+  assert.equal(s.levels.stars, 3);
+  assert.equal(s.levels.moves, 1);
+  assert.equal(s.levels.remainingMoves, 2);
+  assert.equal(s.levels.goalMet, true);
+  assert.equal(s.levels.board.every((v) => v === 0), true);
+  assert.match(await page.textContent('#level-result-title'), /第一声裂响 · 通关/);
+  assert.equal(await page.locator('#level-result-stars .level-star.is-on').count(), 3);
+  assert.equal(await page.textContent('#level-result-moves'), '1/3');
+  assert.equal(await page.textContent('#level-result-badge'), '首次通关');
+  assert.deepEqual(s.overlayStack, ['level-result']);
+  let stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  assert.deepEqual(stored.levels.records['1-1'], { stars: 3, cleared: true });
+  assert.equal(stored.levels.current, null);
+  // 胜利弹层不能被 Esc 关掉
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  assert.deepEqual((await snapshot(page)).overlayStack, ['level-result']);
+  assert.equal(await page.locator('#level-result .sheet').evaluate((el) => el.contains(document.activeElement)), true);
+
+  // 重试：直接回到固定初始状态，已保存星级不丢
+  await page.click('#btn-level-retry');
+  await waitOverlayGone(page, 'level-result');
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.levels.status, 'playing');
+  assert.equal(s.levels.moves, 0);
+  assert.deepEqual(s.levels.pieces, ['h3', 'v3', 'sq2']);
+  assert.equal(s.levels.records['1-1'].stars, 3);
+  assert.equal(await page.textContent('#score'), '0');
+  assert.equal(await page.textContent('#best'), '3');
+  assert.equal(await page.textContent('#combo'), '0/1');
+
+  // 再通关一次并进入下一关
+  await tapPlace(page, 0, 6);
+  await waitOverlay(page, 'level-result');
+  await page.click('#btn-level-next');
+  await waitOverlayGone(page, 'level-result');
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.levels.levelId, '1-2');
+  assert.equal(s.levels.selected, '1-2');
+  assert.equal(s.levels.status, 'playing');
+  assert.deepEqual(s.levels.pieces, ['sq2', 'l3-a', 'v3']);
+  assert.match(await page.textContent('#mode-note'), /第 2\/12 关 · 单步 2 线/);
+
+  // 1-2：小方一次消两线，单步目标写入进度
+  await tapPlace(page, 0, 0);
+  await waitOverlay(page, 'level-result');
+  s = await snapshot(page);
+  assert.equal(s.levels.levelId, '1-2');
+  assert.equal(s.levels.status, 'won');
+  assert.equal(s.levels.singleMax, 2);
+  assert.equal(s.levels.stars, 3);
+  await page.click('#btn-level-select');
+  await waitOverlay(page, 'levels');
+  assert.deepEqual((await snapshot(page)).overlayStack, ['level-result', 'levels']);
+  assert.equal(await page.locator('.level-card.is-cleared').count(), 2);
+
+  // 直接选 1-5：标记格可见，非消线落子不收集标记
+  await page.click('.level-card[data-level-id="1-5"]');
+  await waitOverlayGone(page, 'levels');
+  await waitOverlayGone(page, 'level-result');
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.levels.levelId, '1-5');
+  assert.equal(await page.locator('.cell.is-target').count(), 2);
+  await tapPlace(page, 2, 32); // 小方放到第 5 行第 1 列附近，不消线
+  await page.waitForFunction(() => {
+    const x = window.__MUXI__.snapshot();
+    return x.levels.moves === 1 && !x.locked;
+  }, null, { timeout: 3000 });
+  s = await snapshot(page);
+  assert.equal(s.levels.lines, 0);
+  assert.deepEqual(s.levels.targetsCleared, []);
+  assert.equal(await page.locator('.cell.is-target').count(), 2);
+  assert.equal(await page.textContent('#mode-note'), '第 5/12 关 · 清除 2 枚叶印');
+
+  // 从选关面板返回经典：经典棋局原样保留，闯关快照与战绩落盘
+  await page.click('#tab-levels');
+  await waitOverlay(page, 'levels');
+  await page.click('#btn-levels-classic');
+  await waitOverlayGone(page, 'levels');
+  s = await snapshot(page);
+  assert.equal(s.activeMode, 'classic');
+  assert.equal(s.classic.score, 2);
+  assert.deepEqual(s.classic.board, classicBoard);
+  assert.equal(await page.locator('#tab-classic.is-active').count(), 1);
+  stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  assert.equal(stored.activeMode, 'classic');
+  assert.equal(stored.levels.selected, '1-5');
+  assert.equal(stored.levels.current.levelId, '1-5');
+  assert.equal(stored.levels.current.moves, 1);
+  assert.deepEqual(stored.levels.records['1-1'], { stars: 3, cleared: true });
+  assert.deepEqual(stored.levels.records['1-2'], { stars: 3, cleared: true });
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // 直接以闯关模式打开：失败弹层、重试、断点续玩
+  const levelSave = saveWith({
+    activeMode: 'levels',
+    levels: { selected: '1-1', records: {}, current: null },
+  });
+  const second = await openPage(levelSave);
+  let s2 = await snapshot(second.page);
+  assert.equal(s2.activeMode, 'levels');
+  assert.equal(s2.levels.levelId, '1-1');
+  assert.deepEqual(s2.overlayStack, []);
+  // 三步都不消线：达到 maxMoves 失败
+  await tapPlace(second.page, 2, 8); // 小方到 (1,0)
+  await second.page.waitForFunction(() => window.__MUXI__.snapshot().levels.moves === 1 && !window.__MUXI__.snapshot().locked);
+  await tapPlace(second.page, 1, 18); // 竖三到 (1,2)
+  await second.page.waitForFunction(() => window.__MUXI__.snapshot().levels.moves === 2 && !window.__MUXI__.snapshot().locked);
+  await tapPlace(second.page, 0, 33); // 横三到 (4,0)
+  await waitOverlay(second.page, 'level-result');
+  s2 = await snapshot(second.page);
+  assert.equal(s2.levels.status, 'failed');
+  assert.equal(s2.levels.failReason, 'moves');
+  assert.equal(s2.levels.stars, 0);
+  assert.match(await second.page.textContent('#level-result-title'), /步数用完了/);
+  assert.equal(await second.page.locator('#level-result-stars .level-star.is-on').count(), 0);
+  assert.equal(await second.page.isVisible('#btn-level-next'), false);
+  assert.equal(await second.page.locator('#btn-level-retry.primary').count(), 1);
+  assert.equal(await second.page.locator('#level-result-stars').getAttribute('aria-label'), '未获得星星');
+  let stored2 = await second.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  assert.equal(stored2.levels.current, null);
+  assert.equal(stored2.levels.records['1-1'], undefined);
+  await second.page.click('#btn-level-retry');
+  await waitOverlayGone(second.page, 'level-result');
+  await waitUnlocked(second.page);
+  s2 = await snapshot(second.page);
+  assert.equal(s2.levels.status, 'playing');
+  assert.equal(s2.levels.moves, 0);
+  assert.deepEqual(s2.levels.pieces, ['h3', 'v3', 'sq2']);
+  // 走一步后刷新：自动恢复当前关卡、盘面、手牌与目标进度
+  await tapPlace(second.page, 2, 8);
+  await second.page.waitForFunction(() => {
+    const x = window.__MUXI__.snapshot();
+    return x.levels.moves === 1 && !x.locked;
+  });
+  const progressBefore = await snapshot(second.page);
+  await second.page.reload({ waitUntil: 'networkidle' });
+  await second.page.waitForTimeout(420);
+  s2 = await snapshot(second.page);
+  assert.equal(s2.activeMode, 'levels');
+  assert.equal(s2.levels.levelId, '1-1');
+  assert.equal(s2.levels.moves, 1);
+  assert.deepEqual(s2.levels.board, progressBefore.levels.board);
+  assert.deepEqual(s2.levels.pieces, progressBefore.levels.pieces);
+  assert.equal(s2.levels.remainingMoves, 2);
+  assert.equal(s2.levels.score, progressBefore.levels.score);
+  assert.equal(await second.page.textContent('#best'), '2');
+  assert.deepEqual(second.errors, []);
+  await second.context.close();
+}
+
+/* ========================================================================== */
 const { server, base } = await startServer();
 BASE = base;
 
@@ -1659,8 +1959,10 @@ await test('触屏：按下 1.4 格抬起、半格吸附、无效回弹与点选
 await test('开局：首消清屏、开门红 +50、随机换色、阶段提示', testOpeningAndProgression);
 await test('消除：即时清空、1–4 线逐级增强与清屏计分换色', testInstantTieredClear);
 await test('清风：收尾清屏与整理发牌', testSweepAndRescue);
+await test('连锁手牌：锁链、整块消除、逐块解锁与刷新恢复', testChainTray);
 await test('响应式 / 离线单文件 / 零外部请求', testResponsiveAndOffline);
 await test('键盘与焦点：Esc、焦点陷阱、教学返回', testKeyboardAndSmallFlows);
+await test('闯关：选关、目标 HUD、通关、重试、下一关、返回经典与失败续玩', testLevelsMode);
 
 await browser.close();
 server.close();

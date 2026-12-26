@@ -19,6 +19,10 @@ import {
   OPENING_BONUS,
   SWEEP_CLEAR_MAX,
   SWEEP_COOLDOWN_MOVES,
+  DIFFICULTY_TIERS,
+  difficultyTierForScore,
+  sweepRuleForTier,
+  chainTrayIsPlayable,
   STAGES,
   shapeUnlockFactor,
   stageIndexFor,
@@ -47,7 +51,19 @@ function checkerboardHolesBoard() {
   return board;
 }
 
-function engineWith({ board, pieces, score = 0, combo = 0, maxCombo = 0, mode = 'classic', openingClaimed = true }) {
+function engineWith({
+  board,
+  pieces,
+  score = 0,
+  combo = 0,
+  maxCombo = 0,
+  mode = 'classic',
+  openingClaimed = true,
+  chain = null,
+  moves = 0,
+  lastSweepAt = -999,
+  piecesPlaced = 0,
+}) {
   const base = new GameEngine({ seed: 12345, mode });
   const snapshot = base.toJSON();
   if (board) snapshot.board = board;
@@ -56,6 +72,10 @@ function engineWith({ board, pieces, score = 0, combo = 0, maxCombo = 0, mode = 
   snapshot.combo = combo;
   snapshot.maxCombo = maxCombo;
   snapshot.openingClaimed = openingClaimed;
+  snapshot.chain = chain;
+  snapshot.moves = moves;
+  snapshot.lastSweepAt = lastSweepAt;
+  snapshot.piecesPlaced = piecesPlaced;
   return GameEngine.fromJSON(snapshot);
 }
 
@@ -67,6 +87,23 @@ function withResidual8(board) {
     if (!next[r * BOARD_SIZE + c]) next[r * BOARD_SIZE + c] = id++;
   }
   return next;
+}
+
+function boardMaskOf(board) {
+  let mask = 0n;
+  for (let i = 0; i < board.length; i += 1) {
+    if (board[i]) mask |= 1n << BigInt(i);
+  }
+  return mask;
+}
+
+/** 三条各差 3 格（列 5–7）的待消行，可供三块 h3 依次整块消除 */
+function chainBoard(rows = [0, 2, 4]) {
+  const board = emptyBoard();
+  for (const r of rows) {
+    for (let c = 0; c < 5; c += 1) board[r * BOARD_SIZE + c] = 700 + r * 8 + c;
+  }
+  return board;
 }
 
 describe('形状库', () => {
@@ -614,6 +651,313 @@ describe('开局奖励与渐进难度', () => {
   });
 });
 
+describe('分数自动难度与连锁手牌', () => {
+  it('6 个分数阈值、连锁概率递增且各档清风收尾规则正确', () => {
+    expect(DIFFICULTY_TIERS.map((t) => t.at)).toEqual([0, 1000, 1600, 2200, 2800, 3600]);
+    const cases = [
+      [-1, 0],
+      [0, 0],
+      [999, 0],
+      [1000, 1],
+      [1599, 1],
+      [1600, 2],
+      [2199, 2],
+      [2200, 3],
+      [2799, 3],
+      [2800, 4],
+      [3599, 4],
+      [3600, 5],
+      [99999, 5],
+    ];
+    for (const [score, tier] of cases) {
+      expect(difficultyTierForScore(score), `score=${score}`).toBe(tier);
+    }
+    expect(difficultyTierForScore(NaN)).toBe(0);
+    expect(difficultyTierForScore('bad')).toBe(0);
+    expect(DIFFICULTY_TIERS.map((t) => t.chainChance)).toEqual([0.08, 0.12, 0.17, 0.23, 0.3, 0.4]);
+    for (let i = 0; i < DIFFICULTY_TIERS.length; i += 1) {
+      expect(DIFFICULTY_TIERS[i].chainChance).toBeGreaterThan(0);
+      if (i > 0) expect(DIFFICULTY_TIERS[i].chainChance).toBeGreaterThan(DIFFICULTY_TIERS[i - 1].chainChance);
+    }
+    expect([0, 1, 2, 3, 4, 5].map((tier) => sweepRuleForTier(tier))).toEqual([
+      { max: 7, cooldown: 9 },
+      { max: 6, cooldown: 10 },
+      { max: 5, cooldown: 11 },
+      { max: 4, cooldown: 12 },
+      { max: 3, cooldown: 13 },
+      { max: 3, cooldown: 14 },
+    ]);
+    expect(sweepRuleForTier(-3)).toEqual({ max: 7, cooldown: 9 });
+    expect(sweepRuleForTier(99)).toEqual({ max: 3, cooldown: 14 });
+  });
+
+  it('档位越高简单形权重占比越低、刁钻形与大块占比越高，且所有形状权重都 >0', () => {
+    const g = engineWith({ board: emptyBoard(), pieces: ['h3', 'h3', 'h3'] });
+    g.piecesPlaced = 30;
+    const easyIds = new Set(['h3', 'v3', 'h4', 'v4', 'sq2']);
+    const awkwardIds = new Set([
+      'l4-a', 'l4-b', 'l4-c', 'l4-d', 'l4-e', 'l4-f', 'l4-g', 'l4-h',
+      't-up', 't-down', 't-left', 't-right', 's-h', 'z-h', 's-v', 'z-v',
+    ]);
+    const shares = [];
+    for (let tier = 0; tier < DIFFICULTY_TIERS.length; tier += 1) {
+      g.score = DIFFICULTY_TIERS[tier].at;
+      expect(g.difficultyTier).toBe(tier);
+      const weights = g._shapeWeights(0, 30);
+      expect(weights).toHaveLength(SHAPES.length);
+      expect(weights.every((w) => w > 0)).toBe(true);
+      const total = weights.reduce((a, b) => a + b, 0);
+      let easy = 0;
+      let awkward = 0;
+      let large = 0;
+      SHAPES.forEach((s, i) => {
+        if (easyIds.has(s.id)) easy += weights[i];
+        else if (awkwardIds.has(s.id)) awkward += weights[i];
+        else if (s.area >= 5) large += weights[i];
+      });
+      shares.push({ easy: easy / total, awkward: awkward / total, large: large / total });
+    }
+    for (let i = 1; i < shares.length; i += 1) {
+      expect(shares[i].easy).toBeLessThan(shares[i - 1].easy);
+      expect(shares[i].awkward).toBeGreaterThan(shares[i - 1].awkward);
+      expect(shares[i].large).toBeGreaterThan(shares[i - 1].large);
+    }
+  });
+
+  it('每个档位的补牌仍只生成 30 种启用形状，且固定种子抽样都能覆盖全部 30 种', () => {
+    const activeIds = new Set(SHAPES.map((s) => s.id));
+    const g = engineWith({ board: emptyBoard(), pieces: ['h3', 'h3', 'h3'] });
+    g.piecesPlaced = 30;
+    for (let tier = 0; tier < DIFFICULTY_TIERS.length; tier += 1) {
+      g.score = DIFFICULTY_TIERS[tier].at;
+      g.board = emptyBoard();
+      g.rng = new GameEngine({ seed: 2024 }).rng;
+      const seen = new Set();
+      for (let i = 0; i < 250; i += 1) {
+        const tray = g._generateTray();
+        expect(tray).toHaveLength(3);
+        expect(g._pendingChain).toBe(false); // 空盘不存在可整块消除的连锁起点
+        for (const id of tray) {
+          expect(activeIds.has(id), `tier=${tier} 不应生成 ${id}`).toBe(true);
+          seen.add(id);
+        }
+      }
+      expect(seen.size, `tier=${tier} 应覆盖全部启用形状`).toBe(30);
+    }
+  });
+
+  it('六个档位下的普通补牌都保持可消线，连锁补牌满足整块消除顺序', () => {
+    const board = withResidual8(chainBoard());
+    let chainGenerated = 0;
+    for (let tier = 0; tier < DIFFICULTY_TIERS.length; tier += 1) {
+      for (let seed = 1; seed <= 8; seed += 1) {
+        const g = new GameEngine({ seed });
+        g.board = [...board];
+        g.score = DIFFICULTY_TIERS[tier].at;
+        g.piecesPlaced = 20;
+        for (let round = 0; round < 5; round += 1) {
+          const tray = g._generateTray();
+          expect(tray).toHaveLength(3);
+          if (g._pendingChain) {
+            chainGenerated += 1;
+            expect(chainTrayIsPlayable(g.board, tray), `tier=${tier} seed=${seed} 连锁序列应可整块消除`).toBe(true);
+          }
+          expect(
+            trayIsPlayable(g.board, tray, { requireClear: true, budget: 2000 }),
+            `tier=${tier} seed=${seed} 补牌应至少可消一条线`,
+          ).toBe(true);
+        }
+      }
+    }
+    expect(chainGenerated).toBeGreaterThan(0);
+  });
+
+  it('高档位清风收尾收紧：5 格余块不再自动清屏，3 格余块按新冷却判定', () => {
+    const board5 = boardFromRows([
+      '..######',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '#####...',
+    ]);
+    const low = engineWith({ board: board5, pieces: ['h2', 'dot', 'dot'], score: 0 });
+    const lowRes = low.place(0, 0, 0);
+    expect(lowRes.lines).toBe(1);
+    expect(lowRes.swept).toBe(5);
+    expect(lowRes.allClear).toBe(true);
+    const high = engineWith({ board: board5, pieces: ['h2', 'dot', 'dot'], score: 3000 });
+    const highRes = high.place(0, 0, 0);
+    expect(highRes.lines).toBe(1);
+    expect(highRes.swept).toBe(0);
+    expect(highRes.allClear).toBe(false);
+    expect(highRes.difficultyTierBefore).toBe(4);
+    expect(high.board.filter(Boolean)).toHaveLength(5);
+
+    const board3 = boardFromRows([
+      '..######',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '###.....',
+    ]);
+    const notYet = engineWith({
+      board: board3,
+      pieces: ['h2', 'dot', 'dot'],
+      score: 3000,
+      moves: 11,
+      lastSweepAt: 0,
+    });
+    expect(notYet.place(0, 0, 0).swept).toBe(0); // 12 步 < 档位冷却 13
+    const due = engineWith({
+      board: board3,
+      pieces: ['h2', 'dot', 'dot'],
+      score: 3000,
+      moves: 12,
+      lastSweepAt: 0,
+    });
+    const dueRes = due.place(0, 0, 0);
+    expect(dueRes.swept).toBe(3); // 13 步满足冷却
+    expect(dueRes.allClear).toBe(true);
+  });
+
+  it('连锁手牌构造：三步都必须整块消除，残留格子的消线不算连锁', () => {
+    const g = engineWith({ board: chainBoard(), pieces: ['h3', 'h3', 'h3'] });
+    const tray = g._constructChainTray(boardMaskOf(g.board), 0);
+    expect(tray).toEqual(['h3', 'h3', 'h3']);
+    expect(chainTrayIsPlayable(g.board, tray)).toBe(true);
+    expect(chainTrayIsPlayable(chainBoard(), ['h3', 'l4-e', 'h3'])).toBe(false);
+    const partialBoard = emptyBoard();
+    for (let c = 0; c < 5; c += 1) partialBoard[c] = 700 + c;
+    expect(chainTrayIsPlayable(partialBoard, ['l4-e'])).toBe(false);
+    expect(chainTrayIsPlayable(partialBoard, ['h3'])).toBe(true);
+  });
+
+  it('连锁手牌只能按顺序放，必须整块消除，完成一块后推进并解锁下一块', () => {
+    const g = engineWith({
+      board: withResidual8(chainBoard()),
+      pieces: ['h3', 'h3', 'h3'],
+      chain: { active: 0 },
+      score: 900,
+    });
+    expect(g.chain).toEqual({ active: 0 });
+    expect(g.isChainLocked(0)).toBe(false);
+    expect(g.isChainLocked(1)).toBe(true);
+    expect(g.chainBlockReason(1, 0, 5)).toBe('locked');
+    expect(g.place(1, 0, 5)).toBeNull();
+    const before = JSON.stringify(g.toJSON());
+    expect(g.chainBlockReason(0, 1, 0)).toBe('must-clear');
+    expect(g.place(0, 1, 0)).toBeNull(); // 合法落点但不消线，不消耗手牌、不改状态
+    expect(JSON.stringify(g.toJSON())).toBe(before);
+
+    const r0 = g.place(0, 0, 5);
+    expect(r0).not.toBeNull();
+    expect(r0.lines).toBe(1);
+    expect(r0.cleared).toHaveLength(8);
+    expect(r0.chainAfter).toEqual({ active: 1 });
+    expect(g.isChainLocked(1)).toBe(false);
+    expect(g.isChainLocked(2)).toBe(true);
+
+    const restored = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
+    expect(restored.chain).toEqual({ active: 1 });
+    expect(restored.isChainLocked(1)).toBe(false);
+    expect(restored.place(2, 2, 5)).toBeNull();
+    const r1 = restored.place(1, 2, 5);
+    expect(r1.lines).toBe(1);
+    expect(r1.chainAfter).toEqual({ active: 2 });
+    const r2 = restored.place(2, 4, 5);
+    expect(r2).not.toBeNull();
+    expect(r2.lines).toBe(1);
+    expect(r2.trayRefilled).toBe(true);
+    expect(r2.gameOver).toBe(false);
+    expect(restored.chain === null || restored.chain.active === 0).toBe(true);
+    expect(restored.pieces.filter(Boolean)).toHaveLength(3);
+  });
+
+  it('连锁推进后活动块已无整块消除落点时自动解锁，避免连锁造成死局', () => {
+    const board = emptyBoard();
+    for (let c = 0; c < 5; c += 1) board[c] = 700 + c;
+    const g = engineWith({ board, pieces: ['h3', 'h3', 'h3'], chain: { active: 0 } });
+    expect(g.chain).toEqual({ active: 0 });
+    const r0 = g.place(0, 0, 5);
+    expect(r0.lines).toBe(1);
+    expect(r0.chainAfter).toBeNull();
+    expect(g.isChainLocked(1)).toBe(false);
+    expect(g.isChainLocked(2)).toBe(false);
+    const r1 = g.place(1, 2, 0);
+    expect(r1).not.toBeNull(); // 自动解锁后可以正常放下非消除块
+    expect(r1.lines).toBe(0);
+  });
+
+  it('跨档在加分后立即影响下一次补牌，结果携带前后档位；旧快照自动按分数进入档位', () => {
+    const board = withResidual8(emptyBoard());
+    for (let c = 0; c < 5; c += 1) board[c] = 700 + c;
+    const g = engineWith({
+      board,
+      pieces: ['h3', null, null],
+      score: 990,
+      openingClaimed: true,
+    });
+    expect(g.difficultyTier).toBe(0);
+    const res = g.place(0, 0, 5);
+    expect(res.lines).toBe(1);
+    expect(res.swept).toBe(0);
+    expect(res.scoreAfter).toBe(1003);
+    expect(res.difficultyTierBefore).toBe(0);
+    expect(res.difficultyTierAfter).toBe(1);
+    expect(res.trayRefilled).toBe(true);
+    expect(g.difficultyTier).toBe(1);
+    expect(res.chainAfter).toEqual(g.chain);
+    expect(g.pieces.filter(Boolean)).toHaveLength(3);
+    expect(trayIsPlayable(g.board, g.pieces, { requireClear: true, budget: 2000 })).toBe(true);
+    const restored = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
+    expect(restored.difficultyTier).toBe(1);
+    expect(restored.score).toBe(1003);
+
+    const snap = g.toJSON();
+    delete snap.chain;
+    snap.score = 2500;
+    const old = GameEngine.fromJSON(snap);
+    expect(old.chain).toBeNull();
+    expect(old.difficultyTier).toBe(3);
+    const broken = { ...g.toJSON(), chain: { active: 99 } };
+    expect(GameEngine.fromJSON(broken).chain).toBeNull();
+  });
+
+  it('一步跨越多档时只落到最终档位', () => {
+    const board = emptyBoard();
+    for (let c = 2; c < 8; c += 1) {
+      board[0 * 8 + c] = 100 + c;
+      board[1 * 8 + c] = 100 + 8 + c;
+    }
+    for (let r = 2; r < 8; r += 1) {
+      board[r * 8] = 300 + r * 8;
+      board[r * 8 + 1] = 301 + r * 8;
+    }
+    const g = engineWith({
+      board: withResidual8(board),
+      pieces: ['sq2', 'dot', 'dot'],
+      score: 950,
+      combo: 10,
+      maxCombo: 10,
+      openingClaimed: true,
+    });
+    const res = g.place(0, 0, 0);
+    expect(res.lines).toBe(4);
+    expect(res.comboAfter).toBe(11);
+    expect(res.gain).toBe(4 + 100 * 11);
+    expect(res.scoreAfter).toBe(2054);
+    expect(res.difficultyTierBefore).toBe(0);
+    expect(res.difficultyTierAfter).toBe(2);
+    expect(g.difficultyTier).toBe(2);
+  });
+});
+
 describe('v1.7 清风收尾与清风整理', () => {
   it('消线后全盘只剩 ≤7 格时触发清风收尾，按清屏计 64 分', () => {
     expect(SWEEP_CLEAR_MAX).toBe(7);
@@ -928,7 +1272,11 @@ describe('随机性、公平性与持久化', () => {
         const moves = [];
         for (let idx = 0; idx < 3; idx += 1) {
           if (!g.pieces[idx]) continue;
-          for (const p of g.allPlacements(g.pieces[idx])) moves.push({ idx, ...p });
+          if (g.isChainLocked(idx)) continue;
+          for (const p of g.allPlacements(g.pieces[idx])) {
+            if (g.chainBlockReason(idx, p.row, p.col)) continue;
+            moves.push({ idx, ...p });
+          }
         }
         expect(moves.length).toBeGreaterThan(0);
         // 以固定模式选一步，保证测试可重复

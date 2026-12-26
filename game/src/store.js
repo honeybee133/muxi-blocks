@@ -1,7 +1,9 @@
 /**
- * 本地存档：设置、统计、经典与每日两个模式的棋局快照。
+ * 本地存档：设置、统计、经典/每日/闯关三个模式的棋局与进度快照。
  * 所有读写都做了容错，坏存档不会阻止游戏启动。
  */
+import { DEFAULT_LEVEL_ID, LEVEL_BY_ID } from './core/levels.js';
+
 export const SAVE_KEY = 'muxi-blocks.save.v1';
 export const TONES = ['honey', 'amber', 'cherry', 'plum', 'moss'];
 
@@ -17,6 +19,14 @@ export function defaultPrefs() {
   };
 }
 
+export function defaultLevels() {
+  return {
+    selected: DEFAULT_LEVEL_ID,
+    records: {},
+    current: null,
+  };
+}
+
 export function defaultSave() {
   return {
     version: 1,
@@ -24,6 +34,7 @@ export function defaultSave() {
     stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 },
     classic: { best: 0, baseline: 0, engine: null },
     daily: { date: '', best: 0, baseline: 0, engine: null },
+    levels: defaultLevels(),
     activeMode: 'classic',
   };
 }
@@ -31,6 +42,36 @@ export function defaultSave() {
 function toNonNegInt(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+function sanitizeLevels(raw) {
+  const base = defaultLevels();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const selected = typeof raw.selected === 'string' && LEVEL_BY_ID[raw.selected] ? raw.selected : base.selected;
+  const records = {};
+  if (raw.records && typeof raw.records === 'object' && !Array.isArray(raw.records)) {
+    for (const [id, value] of Object.entries(raw.records)) {
+      if (!LEVEL_BY_ID[id] || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const stars = Math.min(3, toNonNegInt(value.stars));
+      const cleared = Boolean(value.cleared) || stars > 0;
+      if (!cleared) continue;
+      records[id] = { stars: Math.max(1, stars), cleared: true };
+    }
+  }
+  const c = raw.current;
+  const current =
+    c &&
+    typeof c === 'object' &&
+    !Array.isArray(c) &&
+    typeof c.levelId === 'string' &&
+    LEVEL_BY_ID[c.levelId] &&
+    Array.isArray(c.board) &&
+    c.board.length === 64 &&
+    Array.isArray(c.pieces) &&
+    c.pieces.length === 3
+      ? c
+      : null;
+  return { selected, records, current };
 }
 
 function sanitizePrefs(raw = {}) {
@@ -54,6 +95,7 @@ export function sanitizeSave(raw) {
   const statsIn = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   const classicIn = raw.classic && typeof raw.classic === 'object' ? raw.classic : {};
   const dailyIn = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
+  const levels = sanitizeLevels(raw.levels);
   const stats = {
     best: toNonNegInt(statsIn.best),
     games: toNonNegInt(statsIn.games),
@@ -81,7 +123,8 @@ export function sanitizeSave(raw) {
       baseline: dailyBaseline,
       engine: dailyIn.engine && typeof dailyIn.engine === 'object' ? dailyIn.engine : null,
     },
-    activeMode: raw.activeMode === 'daily' ? 'daily' : 'classic',
+    levels,
+    activeMode: raw.activeMode === 'daily' || raw.activeMode === 'levels' ? raw.activeMode : 'classic',
   };
 }
 

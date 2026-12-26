@@ -5,7 +5,13 @@
  *
  * 用法：node scripts/balance.mjs [局数=200]
  */
-import { GameEngine, SHAPE_BY_ID } from '../src/core/engine.js';
+import {
+  GameEngine,
+  SHAPE_BY_ID,
+  DIFFICULTY_TIERS,
+  difficultyTierForScore,
+  chainTrayIsPlayable,
+} from '../src/core/engine.js';
 
 const GAMES = Math.max(1, Number(process.argv[2]) || 200);
 
@@ -13,7 +19,11 @@ function allMoves(eng) {
   const moves = [];
   eng.pieces.forEach((id, idx) => {
     if (!id) return;
-    for (const p of eng.allPlacements(id)) moves.push({ idx, row: p.row, col: p.col, shape: SHAPE_BY_ID[id] });
+    if (eng.isChainLocked(idx)) return;
+    for (const p of eng.allPlacements(id)) {
+      if (eng.chainBlockReason(idx, p.row, p.col)) continue;
+      moves.push({ idx, row: p.row, col: p.col, shape: SHAPE_BY_ID[id] });
+    }
   });
   return moves;
 }
@@ -40,6 +50,35 @@ function chooseMove(eng) {
 }
 
 const runs = [];
+const easyIds = new Set(['h3', 'v3', 'h4', 'v4', 'sq2']);
+const awkwardIds = new Set([
+  'l4-a', 'l4-b', 'l4-c', 'l4-d', 'l4-e', 'l4-f', 'l4-g', 'l4-h',
+  't-up', 't-down', 't-left', 't-right', 's-h', 'z-h', 's-v', 'z-v',
+]);
+const tierStats = DIFFICULTY_TIERS.map((tier) => ({
+  at: tier.at,
+  name: tier.name,
+  trays: 0,
+  chainTrays: 0,
+  moves: 0,
+  chainMoves: 0,
+  clears: 0,
+  sweeps: 0,
+  easy: 0,
+  awkward: 0,
+  large: 0,
+  placed: 0,
+}));
+const reached = DIFFICULTY_TIERS.map(() => 0);
+let invalidChainTrays = 0;
+function recordTray(eng, tier) {
+  const stat = tierStats[tier];
+  stat.trays += 1;
+  if (eng.chain && eng.chain.active === 0) {
+    stat.chainTrays += 1;
+    if (!chainTrayIsPlayable(eng.board, eng.pieces)) invalidChainTrays += 1;
+  }
+}
 const buckets = [
   { label: '前 12 手', moves: 0, clears: 0 },
   { label: '12–23 手', moves: 0, clears: 0 },
@@ -52,13 +91,24 @@ for (let seed = 1; seed <= GAMES; seed += 1) {
   let sweeps = 0;
   let rescues = 0;
   let rescueCells = 0;
+  recordTray(eng, eng.difficultyTier);
   while (!eng.gameOver && guard < 2000) {
     guard += 1;
     const m = chooseMove(eng);
     if (!m) break;
     const before = eng.piecesPlaced;
+    const wasChain = Boolean(eng.chain);
     const res = eng.place(m.idx, m.row, m.col);
     if (!res) break;
+    const stat = tierStats[res.difficultyTierBefore];
+    stat.moves += 1;
+    if (wasChain) stat.chainMoves += 1;
+    if (res.allClear) stat.clears += 1;
+    if (res.swept > 0) stat.sweeps += 1;
+    stat.placed += 1;
+    if (easyIds.has(res.shapeId)) stat.easy += 1;
+    else if (awkwardIds.has(res.shapeId)) stat.awkward += 1;
+    else if (SHAPE_BY_ID[res.shapeId].area >= 5) stat.large += 1;
     const bucket = before < 12 ? buckets[0] : before < 24 ? buckets[1] : buckets[2];
     bucket.moves += 1;
     if (res.allClear) {
@@ -70,7 +120,10 @@ for (let seed = 1; seed <= GAMES; seed += 1) {
       rescues += 1;
       rescueCells += res.rescue.count;
     }
+    if (res.trayRefilled) recordTray(eng, res.difficultyTierAfter);
   }
+  const finalTier = difficultyTierForScore(eng.score);
+  for (let i = 0; i <= finalTier; i += 1) reached[i] += 1;
   runs.push({
     seed,
     score: eng.score,
@@ -81,6 +134,7 @@ for (let seed = 1; seed <= GAMES; seed += 1) {
     sweeps,
     rescues,
     rescueCells,
+    finalTier,
     unfinished: !eng.gameOver,
   });
 }
@@ -105,3 +159,15 @@ console.log(
     `有清屏的对局 ${runs.filter((r) => r.fullClears > 0).length}/${GAMES} · ` +
     `达 2000 步上限未结束 ${runs.filter((r) => r.unfinished).length}/${GAMES}`,
 );
+console.log(
+  `难度到达  ${DIFFICULTY_TIERS.map((t, i) => `${i + 1}/6(≥${t.at}) ${reached[i]}/${GAMES}`).join(' · ')}`,
+);
+console.log(`连锁违规  校验失败的连锁手牌 ${invalidChainTrays} 次`);
+for (const [i, stat] of tierStats.entries()) {
+  const pct = (n, d) => (d ? `${((n / d) * 100).toFixed(1)}%` : '0.0%');
+  console.log(
+    `档 ${i + 1}/6(≥${stat.at}) 补牌 ${stat.trays} · 连锁手牌 ${stat.chainTrays}(${pct(stat.chainTrays, stat.trays)}) · ` +
+      `落子 ${stat.moves}(连锁中 ${stat.chainMoves}) · 清屏 ${stat.clears} · 收尾 ${stat.sweeps} · ` +
+      `形状 简单/刁钻/大块 ${pct(stat.easy, stat.placed)}/${pct(stat.awkward, stat.placed)}/${pct(stat.large, stat.placed)}`,
+  );
+}

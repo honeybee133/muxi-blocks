@@ -15,6 +15,17 @@ import {
   findNearestPlacement,
   SNAP_TOLERANCE_CELLS,
 } from './core/engine.js';
+import {
+  LEVELS,
+  LEVEL_BY_ID,
+  LEVEL_COUNT,
+  DEFAULT_LEVEL_ID,
+  CHAPTER_TITLES,
+  goalSummary,
+  goalShortSummary,
+  formatGoalProgress,
+} from './core/levels.js';
+import { LevelEngine } from './core/level-engine.js';
 import { loadSave, writeSave, TONES } from './store.js';
 import { hashSeed } from './core/rng.js';
 import { SoundEngine } from './ui/audio.js';
@@ -79,13 +90,18 @@ const dom = {
   fxText: $('#fx-text'),
   tray: $('#tray'),
   score: $('#score'),
+  hudScoreLabel: $('#hud-score-label'),
   best: $('#best'),
+  bestLabel: $('#best-label'),
+  bestUnit: $('#best-unit'),
+  hudComboLabel: $('#hud-combo-label'),
   combo: $('#combo'),
   comboCard: $('#combo-card'),
   comboMult: $('#combo-mult'),
   modeNote: $('#mode-note'),
   tabClassic: $('#tab-classic'),
   tabDaily: $('#tab-daily'),
+  tabLevels: $('#tab-levels'),
   btnSound: $('#btn-sound'),
   btnMenu: $('#btn-menu'),
   hintText: $('#hint-text'),
@@ -122,6 +138,24 @@ const dom = {
   resultCombo: $('#result-combo'),
   resultPieces: $('#result-pieces'),
   resultQuote: $('#result-quote'),
+  levels: $('#levels'),
+  levelsSummary: $('#levels-summary'),
+  levelMap: $('#level-map'),
+  btnLevelsClassic: $('#btn-levels-classic'),
+  levelResult: $('#level-result'),
+  levelResultEyebrow: $('#level-result-eyebrow'),
+  levelResultTitle: $('#level-result-title'),
+  levelResultStars: $('#level-result-stars'),
+  levelResultBadge: $('#level-result-badge'),
+  levelResultSub: $('#level-result-sub'),
+  levelResultScore: $('#level-result-score'),
+  levelResultMoves: $('#level-result-moves'),
+  levelResultCombo: $('#level-result-combo'),
+  levelResultQuote: $('#level-result-quote'),
+  btnLevelNext: $('#btn-level-next'),
+  btnLevelRetry: $('#btn-level-retry'),
+  btnLevelSelect: $('#btn-level-select'),
+  btnLevelResultClassic: $('#btn-level-result-classic'),
 };
 
 const traySlots = [...document.querySelectorAll('.tray-slot')].sort(
@@ -138,8 +172,10 @@ const reduceMedia =
   typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
 let today = getToday();
-let engines = { classic: null, daily: null };
-let activeMode = save.activeMode === 'daily' ? 'daily' : 'classic';
+let engines = { classic: null, daily: null, levels: null };
+let activeMode = ['classic', 'daily', 'levels'].includes(save.activeMode) ? save.activeMode : 'classic';
+let selectedLevelId = LEVEL_BY_ID[save.levels.selected] ? save.levels.selected : DEFAULT_LEVEL_ID;
+let levelOutcome = null;
 let locked = false;
 let selectedSlot = null;
 let drag = null;
@@ -187,6 +223,25 @@ function newDailyEngine() {
   return new GameEngine({ seed: dailySeedFor(today.key), mode: 'daily' });
 }
 
+function tryRestoreLevel(snapshot, levelId) {
+  if (!snapshot) return null;
+  try {
+    const engine = LevelEngine.fromJSON(snapshot);
+    if (engine.levelId !== levelId || engine.status !== 'playing') return null;
+    return engine;
+  } catch {
+    return null;
+  }
+}
+
+function initLevels() {
+  const selected = LEVEL_BY_ID[save.levels.selected] ? save.levels.selected : DEFAULT_LEVEL_ID;
+  selectedLevelId = selected;
+  const restored = tryRestoreLevel(save.levels.current, selected);
+  engines.levels = restored || new LevelEngine(selected);
+  if (!restored) save.levels.current = null;
+}
+
 /** 开一局新的经典/每日棋，并把“本局开始前的最高分”记为门槛，供结算判断新纪录 */
 function freshEngine(mode) {
   if (mode === 'daily') {
@@ -209,7 +264,8 @@ function initEngines() {
   engines.daily = daily || freshEngine('daily');
   save.daily.date = today.key;
 
-  activeMode = save.activeMode === 'daily' ? 'daily' : 'classic';
+  initLevels();
+  activeMode = ['classic', 'daily', 'levels'].includes(save.activeMode) ? save.activeMode : 'classic';
   hudScore = current().score;
 }
 
@@ -218,6 +274,10 @@ function persist() {
     save.classic.engine = engines.classic ? engines.classic.toJSON() : null;
     save.daily.engine = engines.daily ? engines.daily.toJSON() : null;
     save.daily.date = today.key;
+    if (engines.levels) {
+      save.levels.selected = selectedLevelId;
+      save.levels.current = engines.levels.status === 'playing' ? engines.levels.toJSON() : null;
+    }
     save.activeMode = activeMode;
     writeSave(save);
   } catch (err) {
@@ -399,7 +459,7 @@ function renderBoard() {
   const state = current();
   for (let i = 0; i < cellEls.length; i += 1) {
     const cell = cellEls[i];
-    cell.classList.remove('preview', 'line-preview', 'is-assisted', 'is-clearing', 'is-empty-flash');
+    cell.classList.remove('preview', 'line-preview', 'is-assisted', 'is-clearing', 'is-empty-flash', 'is-target');
     const val = state.board[i];
     const child = cell.firstElementChild;
     if (!val) {
@@ -412,17 +472,23 @@ function renderBoard() {
       child.classList.remove('is-new', 'is-crushing', 'is-vanishing');
       child.style.removeProperty('--d');
     }
+    if (activeMode === 'levels' && state.isActiveTarget?.(i)) cell.classList.add('is-target');
   }
 }
 
 function renderTray({ entrance = false, relayout = false } = {}) {
   const state = current();
+  const chain = state.chain || null;
   traySlots.forEach((slot, i) => {
     const shapeId = state.pieces[i];
+    const chainLocked = Boolean(chain && shapeId && i !== chain.active);
+    const chainActive = Boolean(chain && shapeId && i === chain.active);
     slot.classList.remove('is-dragging');
     slot.classList.toggle('has-piece', Boolean(shapeId));
     slot.classList.toggle('is-selected', Boolean(shapeId) && selectedSlot === i);
-    slot.disabled = locked || !shapeId;
+    slot.classList.toggle('is-chain-locked', chainLocked);
+    slot.classList.toggle('is-chain-active', chainActive);
+    slot.disabled = locked || !shapeId || chainLocked;
     if (!shapeId) {
       if (slot.firstChild) slot.replaceChildren();
       slot.setAttribute('aria-label', `第 ${i + 1} 个位置，空`);
@@ -445,22 +511,37 @@ function renderTray({ entrance = false, relayout = false } = {}) {
       }
     }
     piece.classList.toggle('is-selected', selectedSlot === i && !locked);
-    slot.setAttribute('aria-label', `${shape.label}，共 ${shape.area} 格${i === 0 ? '' : `，第 ${i + 1} 块`}`);
-    slot.title = `${shape.label} · ${shape.area} 格`;
+    slot.setAttribute(
+      'aria-label',
+      chainLocked
+        ? `${shape.label}，共 ${shape.area} 格，连锁中，先消除当前木块后解锁`
+        : chainActive
+          ? `${shape.label}，共 ${shape.area} 格，连锁当前可放`
+          : `${shape.label}，共 ${shape.area} 格${i === 0 ? '' : `，第 ${i + 1} 块`}`,
+    );
+    slot.title = chainLocked
+      ? `${shape.label} · ${shape.area} 格 · 连锁未解锁`
+      : chainActive
+        ? `${shape.label} · ${shape.area} 格 · 连锁当前`
+        : `${shape.label} · ${shape.area} 格`;
   });
 }
 
 function updateSelectionUi() {
   const state = current();
+  const chain = state.chain || null;
   traySlots.forEach((slot, i) => {
-    const active = Boolean(state.pieces[i]) && selectedSlot === i && !locked;
+    const chainLocked = Boolean(chain && i !== chain.active);
+    const active = Boolean(state.pieces[i]) && selectedSlot === i && !locked && !chainLocked;
     slot.classList.toggle('is-selected', active);
     slot.querySelector('.piece')?.classList.toggle('is-selected', active);
   });
 }
 
 function storedBest(mode = activeMode) {
-  return mode === 'daily' ? save.daily.best : save.classic.best;
+  if (mode === 'daily') return save.daily.best;
+  if (mode === 'classic') return save.classic.best;
+  return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -510,6 +591,34 @@ function renderHUD({ animateScoreFrom = null, comboBump = false } = {}) {
   if (animateScoreFrom === null) paintScore(state.score);
   else tweenScore(animateScoreFrom, state.score, 440);
 
+  if (activeMode === 'levels') {
+    const levelIndex = LEVELS.findIndex((level) => level.id === state.levelId);
+    const parts = state.goalParts();
+    const done = parts.filter((part) => part.met).length;
+    dom.hudScoreLabel.textContent = `第 ${Math.max(0, levelIndex) + 1}/${LEVEL_COUNT} 关`;
+    dom.bestLabel.textContent = '剩余';
+    dom.best.textContent = fmt(state.remainingMoves);
+    dom.bestUnit.textContent = ' 步';
+    dom.hudComboLabel.textContent = '目标进度';
+    dom.comboCard.classList.remove('is-hot');
+    dom.comboCard.classList.add('is-level');
+    dom.comboCard.classList.toggle('is-active', parts.length > 0 && done === parts.length);
+    dom.combo.textContent = `${done}/${parts.length}`;
+    dom.comboMult.textContent = `连击 ×${state.combo}`;
+    dom.comboCard.setAttribute('aria-label', `目标进度 ${done}/${parts.length}：${formatGoalProgress(parts)}`);
+    dom.comboCard.title = formatGoalProgress(parts);
+    dom.score.setAttribute('aria-label', `第 ${Math.max(0, levelIndex) + 1} 关，当前得分 ${state.score}`);
+    if (comboBump) bumpEl(dom.combo);
+    return;
+  }
+
+  dom.hudScoreLabel.textContent = '得分';
+  dom.bestLabel.textContent = '最佳';
+  dom.bestUnit.textContent = '';
+  dom.hudComboLabel.textContent = '连击';
+  dom.comboCard.classList.remove('is-level');
+  dom.comboCard.removeAttribute('title');
+  dom.comboCard.removeAttribute('aria-label');
   dom.combo.textContent = fmt(state.combo);
   dom.comboCard.classList.toggle('is-active', state.combo > 0);
   dom.comboCard.classList.toggle('is-hot', state.combo >= 5);
@@ -520,25 +629,43 @@ function renderHUD({ animateScoreFrom = null, comboBump = false } = {}) {
 
 function renderModeUi() {
   const classic = activeMode === 'classic';
+  const daily = activeMode === 'daily';
+  const levelsMode = activeMode === 'levels';
   dom.tabClassic.classList.toggle('is-active', classic);
-  dom.tabDaily.classList.toggle('is-active', !classic);
+  dom.tabDaily.classList.toggle('is-active', daily);
+  dom.tabLevels.classList.toggle('is-active', levelsMode);
   dom.tabClassic.setAttribute('aria-selected', String(classic));
-  dom.tabDaily.setAttribute('aria-selected', String(!classic));
+  dom.tabDaily.setAttribute('aria-selected', String(daily));
+  dom.tabLevels.setAttribute('aria-selected', String(levelsMode));
   const state = current();
   dom.score.setAttribute('aria-label', `当前得分 ${state.score}`);
   if (classic) {
     dom.modeNote.textContent = !state.openingClaimed && !state.gameOver ? `首消奖励 +${OPENING_BONUS}` : '8×8 · 没有倒计时';
-  } else {
+  } else if (daily) {
     dom.modeNote.textContent =
       !state.openingClaimed && !state.gameOver
         ? `${today.short} · 首消 +${OPENING_BONUS}`
         : `${today.short} · 每日棋局`;
+  } else {
+    const levelIndex = LEVELS.findIndex((level) => level.id === state.levelId);
+    dom.modeNote.textContent = `第 ${Math.max(0, levelIndex) + 1}/${LEVEL_COUNT} 关 · ${goalShortSummary(state.level.goal)}`;
+    dom.score.setAttribute('aria-label', `第 ${Math.max(0, levelIndex) + 1} 关，当前得分 ${state.score}`);
   }
 }
 
 function defaultHint() {
   const state = current();
+  if (activeMode === 'levels') {
+    if (state.status === 'won') return '本关已通关 · 可进入下一关或重试';
+    if (state.status === 'failed') return '本关未完成 · 重试或选择其他关卡';
+    if (selectedSlot !== null) return '已选中木块，点棋盘放下 · 再点木块取消';
+    return `目标：${formatGoalProgress(state.goalParts())} · 剩余 ${state.remainingMoves} 步`;
+  }
   if (state.gameOver) return '本局已结束 · 请在屏幕中间重新开始或打开菜单';
+  if (state.chain) {
+    if (selectedSlot !== null) return '连锁手牌 · 点棋盘放下并整块消除，解锁下一块';
+    return '连锁手牌 · 先消除当前木块，才能放下下一块';
+  }
   if (selectedSlot !== null) return '已选中木块，点棋盘放下 · 再点木块取消';
   return '拖动木块到棋盘 · 木块不能旋转';
 }
@@ -633,7 +760,7 @@ function deselect({ silent = false } = {}) {
 
 function selectSlot(index) {
   const state = current();
-  if (locked || !state.pieces[index]) return;
+  if (locked || !state.pieces[index] || (state.chain && index !== state.chain.active)) return;
   if (selectedSlot === index) {
     deselect();
     return;
@@ -658,7 +785,9 @@ function onSlotPointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const slot = e.currentTarget;
   const index = Number(slot.dataset.slot);
-  const pieceId = current().pieces[index];
+  const stateAtDown = current();
+  if (stateAtDown.chain && index !== stateAtDown.chain.active) return;
+  const pieceId = stateAtDown.pieces[index];
   if (!pieceId) return;
   const pieceEl = slot.querySelector('.piece');
   if (!pieceEl) return;
@@ -782,7 +911,14 @@ function updateDrag(clientX, clientY) {
   if (valid) {
     d.ghost.classList.remove('is-invalid');
     applyPreview(row, col, d.shape, assisted);
-    if (preview && preview.lines > 0) {
+    const chainActive = Boolean(current().chain);
+    if (chainActive) {
+      setHint(
+        preview && preview.lines > 0
+          ? '连锁中 · 松手必须把当前木块整块消除'
+          : '连锁中 · 这一步无法整块消除 · 换个位置',
+      );
+    } else if (preview && preview.lines > 0) {
       setHint(assisted ? `已对齐 · 松手消除 ${preview.lines} 条线` : `松手后消除 ${preview.lines} 条线`);
     } else if (assisted) {
       setHint('已帮你对齐最近可放位置 · 拖远取消');
@@ -1029,7 +1165,8 @@ function setInteractionLocked(flag) {
   dom.board.classList.toggle('is-locked', flag);
   const state = current();
   traySlots.forEach((slot, i) => {
-    slot.disabled = flag || !state.pieces[i];
+    const chainLocked = Boolean(state.chain && i !== state.chain.active);
+    slot.disabled = flag || !state.pieces[i] || chainLocked;
   });
 }
 
@@ -1121,10 +1258,22 @@ async function handlePlace(pieceIndex, row, col) {
   if (!pieceId) return false;
   const shape = SHAPE_BY_ID[pieceId];
   if (!canPlace(eng.board, shape, row, col)) return false;
+  const chainReason = typeof eng.chainBlockReason === 'function' ? eng.chainBlockReason(pieceIndex, row, col) : null;
+  if (chainReason) {
+    if (chainReason === 'must-clear') {
+      sound.play('invalid');
+      nopePiece(pieceIndex);
+      flashHint('连锁中 · 这一步必须把当前木块整块消除');
+    } else {
+      flashHint('连锁中 · 先消除上一块');
+    }
+    return false;
+  }
 
   const modeAtMove = activeMode;
   const mode = modeAtMove;
-  const baselineAtMove = mode === 'daily' ? save.daily.baseline : save.classic.baseline;
+  const baselineAtMove =
+    mode === 'daily' ? save.daily.baseline : mode === 'classic' ? save.classic.baseline : 0;
   const stageBefore = stageIndexFor(eng.piecesPlaced);
 
   // 选中状态收尾（同时清掉预览）
@@ -1151,9 +1300,11 @@ async function handlePlace(pieceIndex, row, col) {
   setInteractionLocked(true);
 
   // 最高分随当前得分即时刷新：即使中途重开或离开，打出的最高分也不会丢
-  if (result.scoreAfter > storedBest(mode)) {
-    if (mode === 'classic') save.classic.best = result.scoreAfter;
-    else save.daily.best = result.scoreAfter;
+  if (mode === 'classic' || mode === 'daily') {
+    if (result.scoreAfter > storedBest(mode)) {
+      if (mode === 'classic') save.classic.best = result.scoreAfter;
+      else save.daily.best = result.scoreAfter;
+    }
   }
 
   // 1) 把新木块放上棋盘
@@ -1346,11 +1497,15 @@ async function handlePlace(pieceIndex, row, col) {
   if (rescueCells.length) {
     showToast(`清风整理：移走 ${rescueCells.length} 格木块`, 1800);
     announce(`棋盘太挤，清风整理移走了 ${rescueCells.length} 格木块`);
-  } else if (!result.gameOver && result.trayRefilled) {
+  } else if (mode !== 'levels' && !result.gameOver && result.trayRefilled) {
     const stageAfter = stageIndexFor(eng.piecesPlaced);
     if (stageAfter > stageBefore && STAGE_UP_MESSAGES[stageAfter]) {
       showToast(STAGE_UP_MESSAGES[stageAfter], 2400);
     }
+  }
+
+  if (mode === 'levels' && result.gameOver) {
+    return finishLevelAttempt(result);
   }
 
   if (result.gameOver) {
@@ -1428,6 +1583,234 @@ function showGameOver(result, mode, newBest, prevBest) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 闯关：结算、选关与进度                                              */
+/* ------------------------------------------------------------------ */
+function levelOrdinal(levelId) {
+  return LEVELS.findIndex((level) => level.id === levelId) + 1;
+}
+
+function nextLevelId(levelId) {
+  const index = LEVELS.findIndex((level) => level.id === levelId);
+  return index >= 0 && index + 1 < LEVELS.length ? LEVELS[index + 1].id : null;
+}
+
+async function finishLevelAttempt(result) {
+  const eng = current();
+  const level = eng.level;
+  const prev = save.levels.records[level.id] || { stars: 0, cleared: false };
+  const firstClear = Boolean(result.won && !prev.cleared);
+  const newBest = Boolean(result.won && result.stars > (prev.stars || 0));
+  if (result.won) {
+    save.levels.records[level.id] = {
+      stars: Math.max(prev.stars || 0, result.stars),
+      cleared: true,
+    };
+  }
+  save.levels.current = null;
+  persist();
+  renderHUD();
+  renderModeUi();
+  setHint();
+  locked = true;
+  setInteractionLocked(true);
+  const reduce = isReduced();
+
+  if (result.failed) {
+    dom.body.classList.add('is-ending');
+    sound.play('gameover');
+    vibrate([20, 40, 26, 50, 18, 72, 26]);
+    const reason =
+      result.failReason === 'deadlock'
+        ? '没有可继续落子的位置了'
+        : `步数用完了（${eng.moves}/${level.maxMoves}）`;
+    announce(`第 ${levelOrdinal(level.id)} 关未完成：${reason}。目标进度：${formatGoalProgress(eng.goalParts())}。`);
+    await wait(reduce ? 120 : 600);
+    showLevelResult(result, { firstClear: false, newBest: false });
+    return true;
+  }
+
+  sound.play('callout', 'opening');
+  vibrate([12, 22, 14, 22, 18]);
+  announce(`第 ${levelOrdinal(level.id)} 关通关，获得 ${result.stars} 星。`);
+  await wait(reduce ? 140 : 420);
+  showLevelResult(result, { firstClear, newBest });
+  return true;
+}
+
+function showLevelResult(result, { firstClear = false, newBest = false } = {}) {
+  const eng = current();
+  const level = eng.level;
+  const won = Boolean(result.won);
+  const nextId = nextLevelId(level.id);
+  const hasNext = Boolean(won && nextId);
+  levelOutcome = { levelId: level.id, won, stars: result.stars, failReason: result.failReason };
+
+  dom.levelResultEyebrow.textContent = `第 ${levelOrdinal(level.id)}/${LEVEL_COUNT} 关 · 第 ${level.chapter} 章`;
+  dom.levelResultTitle.textContent = won
+    ? `${level.title} · 通关`
+    : result.failReason === 'deadlock'
+      ? '没有可放的位置了'
+      : '步数用完了';
+  dom.levelResultStars.querySelectorAll('.level-star').forEach((star, index) => {
+    star.classList.toggle('is-on', won && index < result.stars);
+  });
+  dom.levelResultStars.setAttribute('aria-label', won ? `获得 ${result.stars} 星` : '未获得星星');
+  dom.levelResultBadge.hidden = !(won && (firstClear || newBest));
+  dom.levelResultBadge.textContent = firstClear ? '首次通关' : newBest ? '星级新纪录' : '';
+  dom.levelResultSub.textContent = won
+    ? `用 ${eng.moves} 步完成 · 参考 ${level.par} 步 · 上限 ${level.maxMoves} 步`
+    : `目标：${formatGoalProgress(eng.goalParts())} · 已用 ${eng.moves}/${level.maxMoves} 步`;
+  dom.levelResultScore.textContent = fmt(eng.score);
+  dom.levelResultMoves.textContent = `${eng.moves}/${level.maxMoves}`;
+  dom.levelResultCombo.textContent = fmt(eng.maxCombo);
+  dom.levelResultQuote.textContent = won
+    ? result.stars === 3
+      ? `三星通关，和参考解一样利落。${level.hint}`
+      : `参考 ${level.par} 步内完成可拿 3 星。${level.hint}`
+    : `本关提示：${level.hint}`;
+
+  dom.btnLevelNext.hidden = !hasNext;
+  const retryPrimary = !won;
+  const selectPrimary = won && !hasNext;
+  dom.btnLevelRetry.classList.toggle('primary', retryPrimary);
+  dom.btnLevelRetry.classList.toggle('soft', !retryPrimary);
+  dom.btnLevelSelect.classList.toggle('primary', selectPrimary);
+  dom.btnLevelSelect.classList.toggle('soft', !selectPrimary);
+  [dom.btnLevelNext, dom.btnLevelRetry, dom.btnLevelSelect].forEach((btn) => btn.removeAttribute('data-autofocus'));
+  if (hasNext) dom.btnLevelNext.setAttribute('data-autofocus', '');
+  else if (retryPrimary) dom.btnLevelRetry.setAttribute('data-autofocus', '');
+  else dom.btnLevelSelect.setAttribute('data-autofocus', '');
+  openOverlay('level-result');
+}
+
+function renderLevelMap() {
+  const records = save.levels.records;
+  let totalStars = 0;
+  let clearedCount = 0;
+  for (const level of LEVELS) {
+    const record = records[level.id];
+    if (record?.cleared) {
+      clearedCount += 1;
+      totalStars += record.stars || 0;
+    }
+  }
+  dom.levelsSummary.textContent = `已通关 ${clearedCount}/${LEVEL_COUNT} 关 · 已收集 ${totalStars}/${LEVEL_COUNT * 3} 星。固定盘面与手牌，达成目标即可过关。`;
+  const frag = document.createDocumentFragment();
+  const chapters = [...new Set(LEVELS.map((level) => level.chapter))];
+  for (const chapter of chapters) {
+    const levels = LEVELS.filter((level) => level.chapter === chapter);
+    const section = document.createElement('section');
+    section.className = 'level-chapter';
+    const head = document.createElement('div');
+    head.className = 'level-chapter-head';
+    const title = document.createElement('h3');
+    title.textContent = CHAPTER_TITLES[chapter] || `第 ${chapter} 章`;
+    const count = document.createElement('span');
+    const clearedInChapter = levels.filter((level) => records[level.id]?.cleared).length;
+    const starsInChapter = levels.reduce((sum, level) => sum + (records[level.id]?.stars || 0), 0);
+    count.textContent = `${clearedInChapter}/${levels.length} 关 · ${starsInChapter}/${levels.length * 3} ★`;
+    head.append(title, count);
+
+    const grid = document.createElement('div');
+    grid.className = 'level-grid';
+    for (const level of levels) {
+      const record = records[level.id];
+      const stars = record?.stars || 0;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'level-card';
+      btn.dataset.levelId = level.id;
+      btn.classList.toggle('is-cleared', Boolean(record?.cleared));
+      btn.classList.toggle('is-current', level.id === selectedLevelId);
+      if (level.id === selectedLevelId) {
+        btn.setAttribute('aria-current', 'true');
+        btn.setAttribute('data-autofocus', '');
+      }
+      btn.setAttribute('aria-label', `第 ${level.id} 关 ${level.title}，${goalSummary(level.goal)}，最佳 ${stars} 星`);
+      const top = document.createElement('span');
+      top.className = 'level-card-top';
+      const no = document.createElement('span');
+      no.className = 'level-card-no';
+      no.textContent = level.id;
+      const starEl = document.createElement('span');
+      starEl.className = 'level-card-stars';
+      starEl.textContent = `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`;
+      top.append(no, starEl);
+      const name = document.createElement('strong');
+      name.className = 'level-card-title';
+      name.textContent = level.title;
+      const goal = document.createElement('span');
+      goal.className = 'level-card-goal';
+      goal.textContent = goalSummary(level.goal);
+      btn.append(top, name, goal);
+      grid.append(btn);
+    }
+    section.append(head, grid);
+    frag.append(section);
+  }
+  dom.levelMap.replaceChildren(frag);
+}
+
+function openLevelSelect() {
+  renderLevelMap();
+  openOverlay('levels');
+}
+
+function startLevel(levelId, { resume = true } = {}) {
+  const def = LEVEL_BY_ID[levelId];
+  if (!def) return;
+  const same = selectedLevelId === levelId && engines.levels && engines.levels.levelId === levelId;
+  if (!resume || !same || engines.levels.status !== 'playing') {
+    engines.levels = new LevelEngine(levelId);
+  }
+  selectedLevelId = levelId;
+  save.levels.selected = levelId;
+  levelOutcome = null;
+  if (activeMode !== 'levels') {
+    activeMode = 'levels';
+    save.activeMode = 'levels';
+  }
+  resetRuntime();
+  renderAll();
+  persist();
+}
+
+function chooseLevelFromMap(levelId) {
+  if (!LEVEL_BY_ID[levelId]) return;
+  closeOverlay('levels', { restoreFocus: false });
+  if (overlayStack.includes('level-result')) closeOverlay('level-result', { restoreFocus: false });
+  startLevel(levelId, { resume: true });
+  sound.play('select');
+  announce(`已进入第 ${levelOrdinal(levelId)} 关，${LEVEL_BY_ID[levelId].title}`);
+}
+
+function retryCurrentLevel() {
+  const levelId = selectedLevelId;
+  closeOverlay('level-result', { restoreFocus: false });
+  startLevel(levelId, { resume: false });
+  sound.play('refill');
+  announce(`重新开始第 ${levelOrdinal(levelId)} 关`);
+}
+
+function goNextLevel() {
+  const nextId = nextLevelId(selectedLevelId);
+  closeOverlay('level-result', { restoreFocus: false });
+  if (!nextId) {
+    openLevelSelect();
+    return;
+  }
+  startLevel(nextId, { resume: false });
+  sound.play('refill');
+  announce(`进入第 ${levelOrdinal(nextId)} 关，${LEVEL_BY_ID[nextId].title}`);
+}
+
+function returnToClassicFromLevels() {
+  if (overlayStack.includes('level-result')) closeOverlay('level-result', { restoreFocus: false });
+  if (overlayStack.includes('levels')) closeOverlay('levels', { restoreFocus: false });
+  switchMode('classic');
+}
+
+/* ------------------------------------------------------------------ */
 /* 模式切换与重新开始                                                  */
 /* ------------------------------------------------------------------ */
 function resetRuntime() {
@@ -1438,6 +1821,7 @@ function resetRuntime() {
   selectedSlot = null;
   preview = null;
   locked = false;
+  setInteractionLocked(false);
   suppressClickUntil = 0;
   cancelScoreTween();
   if (fx) fx.clearAll();
@@ -1460,11 +1844,15 @@ function refreshDateIfNeeded() {
 }
 
 function switchMode(mode) {
-  if (mode !== 'classic' && mode !== 'daily') return;
+  if (mode !== 'classic' && mode !== 'daily' && mode !== 'levels') return;
   if (overlayStack.length) return;
   // 结算动画进行中不允许切换；已经结束时允许直接切走，开始另一模式的棋局
   if (locked && !current().gameOver) return;
   if (mode === activeMode) {
+    if (mode === 'levels') {
+      openLevelSelect();
+      return;
+    }
     if (current().gameOver) startNewGame(mode);
     return;
   }
@@ -1475,14 +1863,21 @@ function switchMode(mode) {
   activeMode = mode;
   save.activeMode = mode;
   if (mode === 'daily') refreshDateIfNeeded();
-  if (engines[mode].gameOver) {
+  if (mode === 'levels') {
+    if (!engines.levels || engines.levels.status !== 'playing') engines.levels = new LevelEngine(selectedLevelId);
+  } else if (engines[mode].gameOver) {
     engines[mode] = freshEngine(mode);
   }
   resetRuntime();
   renderAll();
   persist();
   sound.play('select');
-  announce(mode === 'daily' ? `已切换到每日棋局，${today.short}` : '已切换到经典模式');
+  if (mode === 'levels') {
+    announce('已切换到闯关模式');
+    openLevelSelect();
+  } else {
+    announce(mode === 'daily' ? `已切换到每日棋局，${today.short}` : '已切换到经典模式');
+  }
 }
 
 function startNewGame(mode = activeMode) {
@@ -1491,6 +1886,14 @@ function startNewGame(mode = activeMode) {
   selectedSlot = null;
   clearPreview();
   resetRuntime();
+  if (mode === 'levels') {
+    engines.levels = new LevelEngine(selectedLevelId);
+    renderAll();
+    persist();
+    sound.play('refill');
+    announce(`重新开始第 ${levelOrdinal(selectedLevelId)} 关`);
+    return;
+  }
   if (mode === 'daily') refreshDateIfNeeded();
   engines[mode] = freshEngine(mode);
   renderAll();
@@ -1548,7 +1951,7 @@ function closeOverlay(name, { restoreFocus = true } = {}) {
   overlayStack.splice(idx, 1);
   const el = overlayEls[name];
   el.classList.remove('is-open');
-  if (name === 'gameover') dom.body.classList.remove('is-ending');
+  if (name === 'gameover' || name === 'level-result') dom.body.classList.remove('is-ending');
   const meta = overlayMeta.get(name) || { timer: 0, lastFocus: null };
   clearTimeout(meta.timer);
   meta.timer = window.setTimeout(() => {
@@ -1567,7 +1970,7 @@ function closeOverlay(name, { restoreFocus = true } = {}) {
     window.setTimeout(() => {
       if (overlayStack.length) {
         const top = overlayStack[overlayStack.length - 1];
-        if (top === 'gameover') focusFirstInOverlay('gameover');
+        if (top === 'gameover' || top === 'level-result') focusFirstInOverlay(top);
         return;
       }
       try {
@@ -1583,7 +1986,7 @@ function closeTopOverlay() {
   const name = overlayStack[overlayStack.length - 1];
   if (!name) return;
   // v1.6：结束面板必须由“重新开始/菜单”处理，不能用 Esc/遮罩关掉回看棋盘
-  if (name === 'gameover') return;
+  if (name === 'gameover' || name === 'level-result') return;
   closeOverlay(name);
 }
 
@@ -1760,6 +2163,48 @@ function bindEvents() {
     ensureAudio();
     switchMode('daily');
   });
+  dom.tabLevels.addEventListener('click', () => {
+    ensureAudio();
+    if (activeMode === 'levels') {
+      if (overlayStack.length) return;
+      if (locked && !current().gameOver) return;
+      openLevelSelect();
+    } else {
+      switchMode('levels');
+    }
+  });
+
+  // 闯关：选关、重试、下一关与返回经典
+  dom.levelMap.addEventListener('click', (e) => {
+    const card = e.target.closest('.level-card');
+    if (!card) return;
+    ensureAudio();
+    chooseLevelFromMap(card.dataset.levelId);
+  });
+  dom.btnLevelsClassic.addEventListener('click', () => {
+    ensureAudio();
+    sound.play('ui');
+    returnToClassicFromLevels();
+  });
+  dom.btnLevelNext.addEventListener('click', () => {
+    ensureAudio();
+    sound.play('select');
+    goNextLevel();
+  });
+  dom.btnLevelRetry.addEventListener('click', () => {
+    ensureAudio();
+    retryCurrentLevel();
+  });
+  dom.btnLevelSelect.addEventListener('click', () => {
+    ensureAudio();
+    sound.play('ui');
+    openLevelSelect();
+  });
+  dom.btnLevelResultClassic.addEventListener('click', () => {
+    ensureAudio();
+    sound.play('ui');
+    returnToClassicFromLevels();
+  });
 
   // 玩法说明
   dom.btnHowtoStart.addEventListener('click', () => {
@@ -1925,6 +2370,8 @@ function init() {
   overlayEls.howto = dom.howto;
   overlayEls.menu = dom.menu;
   overlayEls.gameover = dom.gameover;
+  overlayEls.levels = dom.levels;
+  overlayEls['level-result'] = dom.levelResult;
   overlayEls.confirm = dom.confirm;
 
   buildBoard();
@@ -1992,6 +2439,18 @@ function init() {
         selectedSlot,
         classic: engines.classic.toJSON(),
         daily: engines.daily.toJSON(),
+        levels: {
+          ...engines.levels.toJSON(),
+          selected: selectedLevelId,
+          records: Object.fromEntries(
+            Object.entries(save.levels.records).map(([id, record]) => [id, { ...record }]),
+          ),
+          remainingMoves: engines.levels.remainingMoves,
+          goalMet: engines.levels.goalMet,
+          goalParts: engines.levels.goalParts(),
+          gameOver: engines.levels.gameOver,
+          outcome: levelOutcome ? { ...levelOutcome } : null,
+        },
         prefs: { ...save.prefs },
         stats: { ...save.stats },
         overlayStack: [...overlayStack],

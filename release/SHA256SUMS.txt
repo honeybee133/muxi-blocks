@@ -1,3 +1,3 @@
-697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d  muxi-blocks-v1.8.0.html
-2147e4da57bdccd9a2174dec636437ac0db9ca75c0031c1aacbd265c3602dc9b  muxi-blocks-v1.8.0.zip
+4c81c6aabaf78f0e4e559cd01152e2f2435cc6fdd2fbc4f61b9084529cae045c  muxi-blocks-v1.8.0.html
+0e6f09aac2f4ed1c359f74c6376fee82d900ddef1d764267c9b0467da3e18c24  muxi-blocks-v1.8.0.zip
 b579dd0df27186760e26758809cfc0c551511d58eb4b17a927d7af31c512fe48  muxi-blocks-v1.8.0.apk

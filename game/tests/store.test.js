@@ -4,6 +4,7 @@ import {
   TONES,
   defaultPrefs,
   defaultSave,
+  defaultLevels,
   sanitizeSave,
   loadSave,
   writeSave,
@@ -28,7 +29,91 @@ describe('本地存档 store', () => {
     expect(s.stats).toEqual({ best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 });
     expect(s.classic).toMatchObject({ best: 0, baseline: 0, engine: null });
     expect(s.daily).toMatchObject({ date: '', best: 0, baseline: 0, engine: null });
+    expect(s.levels).toEqual(defaultLevels());
+    expect(s.levels).toEqual({ selected: '1-1', records: {}, current: null });
     expect(s.activeMode).toBe('classic');
+  });
+
+  it('旧存档缺少 levels 字段时自动补默认值并保留经典/每日进度', () => {
+    const old = {
+      version: 1,
+      prefs: { tone: 'moss', seenHowTo: true },
+      stats: { best: 321, games: 4, maxCombo: 5, totalLines: 12, totalPieces: 30 },
+      classic: { best: 321, baseline: 200, engine: { version: 1, fake: true } },
+      daily: { date: '2026-12-26', best: 99, baseline: 80, engine: { version: 1, daily: true } },
+      activeMode: 'daily',
+    };
+    const s = sanitizeSave(old);
+    expect(s.levels).toEqual({ selected: '1-1', records: {}, current: null });
+    expect(s.classic.best).toBe(321);
+    expect(s.daily.best).toBe(99);
+    expect(s.activeMode).toBe('daily');
+  });
+
+  it('levels 存档保留最佳星级、通关标记、最近选关与运行快照，并清洗损坏内容', () => {
+    const current = {
+      version: 1,
+      levelId: '1-2',
+      board: new Array(64).fill(0),
+      pieces: ['sq2', null, 'v3'],
+      trayIndex: 0,
+      nextTileId: 3,
+      score: 12,
+      combo: 1,
+      maxCombo: 2,
+      lines: 1,
+      singleMax: 1,
+      piecesPlaced: 1,
+      moves: 1,
+      openingClaimed: true,
+      targetsCleared: [],
+      status: 'playing',
+      failReason: null,
+      stars: 0,
+    };
+    const s = sanitizeSave({
+      activeMode: 'levels',
+      levels: {
+        selected: '1-2',
+        records: {
+          '1-1': { stars: 3, cleared: true },
+          '1-2': { stars: 9, cleared: true },
+          '1-3': { stars: 'x', cleared: true },
+          '2-6': { stars: 0, cleared: false },
+          '9-9': { stars: 3, cleared: true },
+          broken: 'nope',
+        },
+        current,
+      },
+    });
+    expect(s.activeMode).toBe('levels');
+    expect(s.levels.selected).toBe('1-2');
+    expect(s.levels.records).toEqual({
+      '1-1': { stars: 3, cleared: true },
+      '1-2': { stars: 3, cleared: true },
+      '1-3': { stars: 1, cleared: true },
+    });
+    expect(s.levels.current).toEqual(current);
+
+    const bad = sanitizeSave({
+      levels: {
+        selected: 'unknown',
+        records: 'bad',
+        current: { levelId: '1-1', board: [], pieces: ['h3'] },
+      },
+    });
+    expect(bad.levels).toEqual({ selected: '1-1', records: {}, current: null });
+  });
+
+  it('闯关存档读写往返保持数据', () => {
+    const storage = memoryStorage();
+    const save = defaultSave();
+    save.activeMode = 'levels';
+    save.levels.selected = '2-1';
+    save.levels.records['1-1'] = { stars: 3, cleared: true };
+    save.levels.records['1-2'] = { stars: 2, cleared: true };
+    expect(writeSave(save, storage)).toBe(true);
+    expect(loadSave(storage)).toEqual(save);
   });
 
   it('读写往返保持数据，并写入约定的键名', () => {
