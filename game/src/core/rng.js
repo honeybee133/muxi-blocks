@@ -1,6 +1,6 @@
 /**
  * 可序列化的确定性随机数发生器（mulberry32）。
- * 用状态快照即可在刷新页面后继续同一局，也为每日棋局提供固定种子。
+ * 用状态快照即可在刷新页面后继续同一局。
  */
 export class PRNG {
   constructor(seed = 0x9e3779b9) {
@@ -28,7 +28,7 @@ export class PRNG {
   }
 }
 
-/** 将任意字符串散列为 uint32（FNV-1a），用于每日棋局种子。 */
+/** 将任意字符串散列为 uint32（FNV-1a），用于需要确定性种子的场景。 */
 export function hashSeed(text) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < text.length; i += 1) {

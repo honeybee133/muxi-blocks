@@ -47,9 +47,8 @@ function saveWith(over = {}) {
     prefs: { muted: true, sfx: true, ambience: true, haptics: true, reduceMotion: false, tone: 'honey', seenHowTo: true, ...(over.prefs || {}) },
     stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0, ...(over.stats || {}) },
     classic: { best: 0, engine: null, ...(over.classic || {}) },
-    daily: { date: '', best: 0, engine: null, ...(over.daily || {}) },
     activeMode: 'classic',
-    ...Object.fromEntries(Object.entries(over).filter(([k]) => !['prefs', 'stats', 'classic', 'daily'].includes(k))),
+    ...Object.fromEntries(Object.entries(over).filter(([k]) => !['prefs', 'stats', 'classic'].includes(k))),
   };
 }
 
@@ -156,6 +155,14 @@ async function openPage(save = null, opts = {}) {
       { key: SAVE_KEY, data: save },
     );
   }
+  // 无头环境没有可用的系统分享面板；统一走“复制成绩”分支，避免 navigator.share 永远不返回。
+  await page.addInitScript(() => {
+    try {
+      Object.defineProperty(Navigator.prototype, 'share', { value: undefined, configurable: true });
+    } catch {
+      /* noop */
+    }
+  });
   await page.goto(opts.url || BASE, { waitUntil: 'networkidle' });
   await page.waitForTimeout(420);
   return { context, page, errors, requests };
@@ -173,7 +180,6 @@ async function waitUnlocked(page, timeout = 4500) {
           s.overlayStack.includes('gameover') ||
           s.overlayStack.includes('level-result') ||
           s.classic.gameOver ||
-          s.daily.gameOver ||
           (s.levels && s.levels.status !== 'playing'))
       );
     },
@@ -182,7 +188,7 @@ async function waitUnlocked(page, timeout = 4500) {
   );
 }
 
-async function waitOverlay(page, name, timeout = 3000) {
+async function waitOverlay(page, name, timeout = name === 'gameover' ? 8000 : 3000) {
   await page.waitForFunction((n) => window.__MUXI__.snapshot().overlayStack.includes(n), name, { timeout });
   await page.waitForSelector(`#${name}.is-open`, { timeout });
   await page.waitForTimeout(optsDelay(name));
@@ -299,23 +305,22 @@ async function testFirstRun() {
   const s1 = await snapshot(page);
   assert.equal(s1.prefs.seenHowTo, true);
   assert.equal(s1.classic.pieces.length, 3);
-  assert.equal(s1.daily.pieces.length, 3);
+  assert.equal(Object.hasOwn(s1, 'daily'), false, '快照不应再包含每日模式');
+  assert.equal(await page.locator('#tab-daily').count(), 0);
+  assert.equal(await page.locator('.mode-tab').count(), 2, '只保留经典和闯关两个模式入口');
   const activeIds = new Set(SHAPES.map((s) => s.id));
   assert.ok(s1.classic.board.filter(Boolean).length >= 2, '新开局应在 8×8 棋盘预置随机木块场景');
   assert.ok(s1.classic.board.filter(Boolean).length <= 12, 'v1.6 开局应更疏，不再是高密度预置');
-  assert.ok(s1.daily.board.filter(Boolean).length >= 2, '每日新开局也应有随机预置场景');
   assertNoFullLine(s1.classic.board, '经典新开局');
-  assertNoFullLine(s1.daily.board, '每日新开局');
   assert.ok(s1.classic.difficulty >= DIFFICULTY_MIN && s1.classic.difficulty <= DIFFICULTY_MAX, '每局应有随机难度系数');
-  assert.ok(s1.daily.difficulty >= DIFFICULTY_MIN && s1.daily.difficulty <= DIFFICULTY_MAX);
-  for (const id of [...s1.classic.pieces, ...s1.daily.pieces]) {
+  for (const id of s1.classic.pieces) {
     assert.ok(SHAPE_BY_ID[id]);
     assert.ok(activeIds.has(id), `新局手牌应来自 30 种启用形状，不应出现 ${id}`);
     assert.ok(SHAPE_BY_ID[id].area >= 3, '新局手牌不应再包含单格/两格积木');
   }
   assert.ok(findPlacementForPiece(s1, 'classic', 0) || findPlacementForPiece(s1, 'classic', 1) || findPlacementForPiece(s1, 'classic', 2));
   const storedFresh = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
-  assert.equal(storedFresh.daily.date, s1.today.key);
+  assert.equal(Object.hasOwn(storedFresh, 'daily'), false);
   assert.equal(s1.classic.score, 0);
   assert.equal(await page.textContent('#score'), '0');
   assert.equal(await page.locator('.tray-slot.has-piece').count(), 3);
@@ -541,8 +546,15 @@ async function testGameOverFlows() {
   let s = await snapshot(page);
   assert.equal(s.classic.score, 2381);
   await tapPlace(page, 1, 9);
-  // 结束过渡：先渐暗 + 播失败音效，结算与按钮随后才出现
-  await page.waitForFunction(() => document.body.classList.contains('is-ending'), null, { timeout: 1500 });
+  // 无空间可下：先开放 1.5 秒观察窗，没有拿起木块才自动进入 3 秒渐暗。
+  await page.waitForFunction(() => window.__MUXI__.snapshot().ending.grace, null, { timeout: 1500 });
+  let graceState = await snapshot(page);
+  assert.equal(graceState.ending.pending, true);
+  assert.equal(graceState.ending.holding, false);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('is-ending')), false);
+  await page.waitForTimeout(1000);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('is-ending')), false, '1.5 秒观察窗内不应提前变暗');
+  await page.waitForFunction(() => document.body.classList.contains('is-ending'), null, { timeout: 3000 });
   const endingPhase = await page.evaluate(() => {
     const overlay = document.querySelector('#gameover');
     const veil = document.querySelector('.gameover-veil');
@@ -556,10 +568,28 @@ async function testGameOverFlows() {
   });
   assert.equal(endingPhase.overlayOpen, false, '渐暗阶段不应立刻弹出结算');
   assert.equal(endingPhase.overlayHidden, true);
-  assert.ok(endingPhase.veilTransition.includes('0.58s'), '暗幕应有渐暗过渡');
+  assert.ok(/3s|3000ms/.test(endingPhase.veilTransition), '无空间结束的暗幕应持续 3 秒');
   assert.ok(endingPhase.veilOpacity < 1, '暗幕应在渐入而非瞬间全黑');
   assert.equal(endingPhase.audio.lastSfx, 'gameover', '结束时应播放失败音效');
+  assert.equal((await snapshot(page)).ending.kind, 'no-space');
+  assert.equal((await snapshot(page)).ending.pending, true);
+  // 渐暗 2.5 秒时仍应留着最后盘面，不能提前把结算盖上来。
+  await page.waitForTimeout(2500);
+  const midEnding = await page.evaluate(() => {
+    const veil = document.querySelector('.gameover-veil');
+    return {
+      open: document.querySelector('#gameover').classList.contains('is-open'),
+      hidden: document.querySelector('#gameover').hidden,
+      opacity: Number(getComputedStyle(veil).opacity),
+      ending: document.body.classList.contains('is-ending'),
+    };
+  });
+  assert.equal(midEnding.open, false, '渐暗未完成时不应提前弹出结算');
+  assert.equal(midEnding.hidden, true);
+  assert.equal(midEnding.ending, true);
+  assert.ok(midEnding.opacity > 0 && midEnding.opacity < 1, '渐暗中段应能看到逐渐变暗的最后盘面');
   await waitOverlay(page, 'gameover');
+  assert.equal((await snapshot(page)).ending.pending, false);
   assert.equal(await page.isVisible('#btn-again'), true, '渐暗后应显示重新开始按钮');
   assert.equal(await page.isVisible('#btn-result-menu'), true, '渐暗后应显示菜单按钮');
   s = await snapshot(page);
@@ -725,123 +755,44 @@ async function testGameOverFlows() {
 }
 
 /* ========================================================================== */
-/* 5. 每日棋局、过期重置、模式切换与最佳成绩                                   */
+/* 5. 每日下线：旧存档迁移、只剩经典与闯关两个入口                               */
 /* ========================================================================== */
-async function testDailyAndModes() {
+async function testDailyRemoved() {
   const classicBoard = boardOf([[4, 4], [4, 5]], 50);
   const classicEngine = engineWith({ board: classicBoard, pieces: ['v3', 'sq2', 'dot'], score: 2, nextTileId: 60 });
-  const save = saveWith({
-    activeMode: 'classic',
+  const legacy = saveWith({
+    activeMode: 'daily',
     classic: { best: 120, engine: classicEngine },
-    daily: { date: '2020-01-01', best: 999, engine: engineWith({ mode: 'daily', score: 888, board: boardOf([[0, 0]], 70) }) },
   });
-  const { context, page, errors } = await openPage(save);
-  let s = await snapshot(page);
-  const todayKey = s.today.key;
-  let stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
-  assert.equal(stored.daily.date, todayKey);
-  assert.equal(stored.daily.best, 0);
-  assert.equal(s.daily.score, 0);
-  assert.ok(s.daily.board.filter(Boolean).length >= 2, '每日棋局过期重置后应生成随机预置场景');
-  assertNoFullLine(s.daily.board, '每日新局');
-  assert.ok(s.daily.difficulty >= DIFFICULTY_MIN && s.daily.difficulty <= DIFFICULTY_MAX);
-  const dailySeed = s.daily.seed;
-  const dailyPieces = [...s.daily.pieces];
-  assert.equal(s.classic.score, 2);
-  assert.match(await page.textContent('#mode-note'), /8×8/);
-
-  // 切到每日
-  await page.click('#tab-daily');
-  await page.waitForTimeout(200);
-  s = await snapshot(page);
-  assert.equal(s.activeMode, 'daily');
-  assert.equal(s.daily.score, 0);
-  assert.match(await page.textContent('#mode-note'), /首消 \+50/);
-  assert.match(await page.textContent('#mode-note'), new RegExp(s.today.short));
-  assert.equal(await page.textContent('#best'), '0');
-  assert.equal(await page.locator('#tab-daily.is-active').count(), 1);
-
-  // 在每日里用点选放一块（随机棋盘上按当前手牌找第一个合法位置）
-  const dailySpot = findPlacementForPiece(s, 'daily', 0);
-  assert.ok(dailySpot, '每日初始手牌至少应有一处可放');
-  await tapPlace(page, 0, dailySpot.cell);
-  await waitUnlocked(page);
-  s = await snapshot(page);
-  const dailyScoreAfter = s.daily.score;
-  assert.ok(dailyScoreAfter > 0);
-  const dailyBoardAfter = [...s.daily.board];
-
-  // 切回经典：进度还在，并且没有弄乱每日
-  await page.click('#tab-classic');
-  await page.waitForTimeout(200);
-  s = await snapshot(page);
+  // 模拟旧版本留下的 activeMode/每日存档；载入时应自动回经典并丢弃每日字段。
+  legacy.daily = {
+    date: '2020-01-01',
+    best: 999,
+    baseline: 0,
+    engine: engineWith({ mode: 'daily', score: 888, board: boardOf([[0, 0]], 70) }),
+  };
+  const { context, page, errors } = await openPage(legacy);
+  const s = await snapshot(page);
   assert.equal(s.activeMode, 'classic');
+  assert.equal(Object.hasOwn(s, 'daily'), false);
+  assert.equal(Object.hasOwn(s, 'today'), false);
   assert.equal(s.classic.score, 2);
   assert.deepEqual(s.classic.board, classicBoard);
-  assert.deepEqual(s.daily.board, dailyBoardAfter);
-  assert.equal(s.daily.score, dailyScoreAfter);
-
-  // 切回每日并刷新：模式、棋盘、分数保持
-  await page.click('#tab-daily');
-  await page.waitForTimeout(200);
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(350);
-  s = await snapshot(page);
-  assert.equal(s.activeMode, 'daily');
-  assert.equal(s.daily.score, dailyScoreAfter);
-  assert.deepEqual(s.daily.board, dailyBoardAfter);
-  assert.equal(s.daily.seed, dailySeed);
-  assert.equal(s.daily.pieces.length, 3);
-  assert.equal(dailyPieces.length, 3);
-  assert.equal(s.classic.score, 2);
+  assert.equal(await page.locator('#tab-daily').count(), 0);
+  assert.deepEqual(await page.locator('.mode-tab').allTextContents().then((a) => a.map((x) => x.trim().replace(/\s+/g, ''))), ['经典', '闯关']);
+  assert.equal(await page.locator('.mode-tab').count(), 2);
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
+  assert.equal(Object.hasOwn(stored, 'daily'), false);
+  assert.equal(stored.activeMode, 'classic');
+  assert.equal(stored.classic.engine.score, 2);
+  await page.click('#tab-levels');
+  await waitOverlay(page, 'levels');
+  assert.equal((await snapshot(page)).activeMode, 'levels');
+  await page.click('#btn-levels-classic');
+  await waitOverlayGone(page, 'levels');
+  assert.equal((await snapshot(page)).activeMode, 'classic');
   assert.deepEqual(errors, []);
   await context.close();
-
-  // 每日也能刷新今日最佳
-  const deadDaily = engineWith({
-    mode: 'daily',
-    board: checkerboardBoard(),
-    pieces: ['dot', 'dot', 'v2'],
-    score: 500,
-    combo: 0,
-    maxCombo: 4,
-    lines: 8,
-    piecesPlaced: 30,
-    moves: 30,
-  });
-  const dailySave = saveWith({
-    activeMode: 'daily',
-    daily: { date: todayKey, best: 400, engine: deadDaily },
-    stats: { best: 900, games: 5, maxCombo: 8, totalLines: 30, totalPieces: 90 },
-  });
-  // 用页面算出的今日日期，避免时区误差：如果日期跨天，本用例重新按浏览器日期修正
-  const second = await openPage(dailySave);
-  let s2 = await snapshot(second.page);
-  let stored2 = await second.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
-  if (stored2.daily.date !== todayKey) {
-    // 测试正好跨越午夜：重新写入正确的今日日期与棋局
-    await second.page.evaluate(([key, data]) => localStorage.setItem(key, JSON.stringify(data)), [SAVE_KEY, { ...dailySave, daily: { ...dailySave.daily, date: s2.today.key } }]);
-    await second.page.reload({ waitUntil: 'networkidle' });
-    await second.page.waitForTimeout(400);
-    s2 = await snapshot(second.page);
-    stored2 = await second.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
-  }
-  if (s2.daily.score === 500) {
-    await tapPlace(second.page, 0, 0);
-    await waitUnlocked(second.page);
-    await tapPlace(second.page, 1, 9);
-    await waitOverlay(second.page, 'gameover');
-    const storedD = await second.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE_KEY);
-    assert.equal(storedD.daily.best, 502);
-    assert.equal(storedD.stats.best, 900, '全模式最高分不应被更低的每日分数覆盖');
-    assert.equal(storedD.stats.games, 6);
-    assert.equal(await second.page.isVisible('#new-best'), true);
-    assert.match(await second.page.textContent('#result-eyebrow'), /每日棋局/);
-    assert.equal(await second.page.textContent('#result-sub'), '超过了之前的 400 分');
-    assert.equal(await second.page.textContent('#best'), '502');
-  }
-  assert.deepEqual(second.errors, []);
-  await second.context.close();
 }
 
 /* ========================================================================== */
@@ -1459,7 +1410,7 @@ async function testSweepAndRescue() {
 
   // --- 清风整理：死局盘面补牌前移走少量挡路木块，给出可消线的新手牌 ---
   // 该盘面在 v1.8 的 30 种形状下仍无任何可消线三连；放置 t-down 后第三块用完触发补牌，
-  // 清风整理移走 1 格并返回 z-h / l3-d / t-right 三块可消线形状（确定性 rngState 夹具）。
+  // 清风整理移走 1 格并返回三块可消线形状（确定性 rngState 夹具；本轮连锁概率改变后为 l3-c / l3-b / l3-b）。
   save = saveWith({
     prefs: { muted: true, seenHowTo: true, tone: 'honey' },
     stats: { best: 1500, games: 1, maxCombo: 5, totalLines: 52, totalPieces: 116 },
@@ -1521,7 +1472,7 @@ async function testSweepAndRescue() {
     '触发清风整理时应至少移走 1 格木块',
   );
   assert.equal(s.classic.board.filter(Boolean).length, beforeFilled + 3, '放下 4 格并移走 1 格');
-  assert.deepEqual(s.classic.pieces, ['z-h', 'l3-d', 't-right'], '清风整理后应发可消线的新形状手牌');
+  assert.deepEqual(s.classic.pieces, ['l3-c', 'l3-b', 'l3-b'], '清风整理后应发可消线的新形状手牌');
   const tileCount = await page.locator('.cell .tile').count();
   assert.equal(tileCount, s.classic.board.filter(Boolean).length, '被清风整理移走的木块应从盘面 DOM 消失');
   assert.deepEqual(errors, []);
@@ -1957,6 +1908,111 @@ async function testLevelsMode() {
 }
 
 /* ========================================================================== */
+/* 14. 无空间后可抓住剩余木块：1.5 秒内拖动会暂停结束，松手才开始 3 秒渐暗       */
+/* ========================================================================== */
+async function testNoSpaceDragGrace() {
+  const dead = engineWith({
+    board: checkerboardBoard(),
+    pieces: ['dot', 'dot', 'v2'],
+    score: 2380,
+    combo: 0,
+    maxCombo: 7,
+    lines: 20,
+    piecesPlaced: 70,
+    moves: 70,
+    trayNo: 30,
+    nextTileId: 900,
+  });
+  const { context, page, errors } = await openPage(
+    saveWith({
+      prefs: { muted: true, seenHowTo: true },
+      classic: { best: 3000, engine: dead },
+    }),
+  );
+  await tapPlace(page, 0, 0);
+  await waitUnlocked(page);
+  await tapPlace(page, 1, 9);
+  await page.waitForFunction(() => window.__MUXI__.snapshot().ending.grace, null, { timeout: 1500 });
+  let s = await snapshot(page);
+  assert.equal(s.classic.gameOver, true);
+  assert.equal(s.ending.pending, true);
+  assert.equal(s.ending.grace, true);
+  assert.equal(s.locked, true);
+  assert.match(await page.textContent('#hint-text'), /没有空位了/);
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), false, '剩余的 v2 应可以在观察窗内拿起');
+
+  // 在 1.5 秒窗口内拿起最后一块并持续拖动，超过 1.5 秒也不应开始渐暗或结算。
+  const p = await centerOf(page, '.tray-slot', 2);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + 26, p.y - 30, { steps: 4 });
+  await page.waitForFunction(() => window.__MUXI__.snapshot().ending.holding, null, { timeout: 500 });
+  await page.waitForTimeout(1700);
+  s = await snapshot(page);
+  assert.equal(s.ending.holding, true);
+  assert.equal(s.ending.grace, true);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('is-ending')), false, '手持木块时不应进入渐暗');
+  assert.equal(await page.evaluate(() => document.querySelector('#gameover').classList.contains('is-open')), false);
+  assert.equal(await page.locator('.drag-ghost').count(), 1, '拖动中的木块应仍跟手显示');
+
+  // 松开后不等待剩余窗口，立刻进入 3 秒线性渐暗，再弹结算。
+  await page.mouse.up();
+  await page.waitForFunction(() => document.body.classList.contains('is-ending'), null, { timeout: 1000 });
+  s = await snapshot(page);
+  assert.equal(s.ending.kind, 'no-space');
+  assert.equal(s.ending.grace, false);
+  assert.equal(s.ending.holding, false);
+  const duration = await page.evaluate(() => getComputedStyle(document.querySelector('.gameover-veil')).transitionDuration);
+  assert.ok(/3s|3000ms/.test(duration), '松手后的无空间渐暗应为 3 秒');
+  await waitOverlay(page, 'gameover');
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 2382);
+  assert.equal(s.classic.gameOver, true);
+  assert.equal(await page.isVisible('#btn-again'), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/* ========================================================================== */
+/* 15. 减少动态下仍保留 3 秒渐暗：这是看清最后盘面的时间，不是装饰位移           */
+/* ========================================================================== */
+async function testSlowEndingWithReducedMotion() {
+  const dead = engineWith({
+    board: checkerboardBoard(),
+    pieces: ['dot', 'dot', 'v2'],
+    score: 2380,
+    piecesPlaced: 70,
+    moves: 70,
+    trayNo: 30,
+    nextTileId: 900,
+  });
+  const { context, page, errors } = await openPage(
+    saveWith({
+      prefs: { reduceMotion: true, seenHowTo: true },
+      classic: { best: 3000, engine: dead },
+    }),
+    { reducedMotion: 'reduce' },
+  );
+  await tapPlace(page, 0, 0);
+  await waitUnlocked(page);
+  await tapPlace(page, 1, 9);
+  await page.waitForFunction(() => window.__MUXI__.snapshot().ending.grace, null, { timeout: 1500 });
+  await page.waitForFunction(() => document.body.classList.contains('is-ending'), null, { timeout: 3000 });
+  const phase = await page.evaluate(() => ({
+    reduced: document.documentElement.dataset.motion,
+    duration: getComputedStyle(document.querySelector('.gameover-veil')).transitionDuration,
+  }));
+  assert.equal(phase.reduced, 'reduced');
+  assert.ok(/3s|3000ms/.test(phase.duration), '减少动态不应缩短看清最后盘面的 3 秒渐暗');
+  await page.waitForTimeout(2500);
+  assert.equal(await page.evaluate(() => document.querySelector('#gameover').classList.contains('is-open')), false);
+  await waitOverlay(page, 'gameover');
+  assert.equal(await page.isVisible('#btn-again'), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/* ========================================================================== */
 const { server, base } = await startServer();
 BASE = base;
 
@@ -1965,7 +2021,7 @@ await test('首次启动：教学弹层、随机开局棋盘/手牌/难度与刷
 await test('核心交互：拖动、点选、半格吸附、补牌、断点续玩', testCoreInteraction);
 await test('计分：清屏 64 格、连击倍率、连击中断、三块补牌', testScoringAndCombo);
 await test('结算：居中面板、禁止回看棋盘、菜单叠加、新纪录与重新开始', testGameOverFlows);
-await test('模式：每日棋局、过期重置、切换保留进度、每日最佳', testDailyAndModes);
+await test('模式：每日已下线，旧存档回到经典，只保留经典与闯关', testDailyRemoved);
 await test('菜单：木色、减少动态、静音与设置持久化', testSettingsAndPersistence);
 await test('触屏：按下 1.4 格抬起、半格吸附、无效回弹与点选', testTouch);
 await test('开局：首消清屏、开门红 +50、随机换色、阶段提示', testOpeningAndProgression);
@@ -1975,6 +2031,8 @@ await test('自然连锁：三块全可用、无锁无拦截、错放按真实�
 await test('响应式 / 离线单文件 / 零外部请求', testResponsiveAndOffline);
 await test('键盘与焦点：Esc、焦点陷阱、教学返回', testKeyboardAndSmallFlows);
 await test('闯关：选关、目标 HUD、通关、重试、下一关、返回经典与失败续玩', testLevelsMode);
+await test('无空间可下：1.5 秒内拿起剩余木块会等到松手后才开始 3 秒渐暗', testNoSpaceDragGrace);
+await test('减少动态：无空间结束仍渐暗 3 秒后才结算', testSlowEndingWithReducedMotion);
 
 await browser.close();
 server.close();

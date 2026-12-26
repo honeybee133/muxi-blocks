@@ -1,5 +1,5 @@
 /**
- * 本地存档：设置、统计、经典/每日/闯关三个模式的棋局与进度快照。
+ * 本地存档：设置、统计、经典/闯关两个模式的棋局与进度快照。
  * 所有读写都做了容错，坏存档不会阻止游戏启动。
  */
 import { DEFAULT_LEVEL_ID, LEVEL_BY_ID } from './core/levels.js';
@@ -33,7 +33,6 @@ export function defaultSave() {
     prefs: defaultPrefs(),
     stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 },
     classic: { best: 0, baseline: 0, engine: null },
-    daily: { date: '', best: 0, baseline: 0, engine: null },
     levels: defaultLevels(),
     activeMode: 'classic',
   };
@@ -94,7 +93,6 @@ export function sanitizeSave(raw) {
   const prefs = sanitizePrefs(raw.prefs);
   const statsIn = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   const classicIn = raw.classic && typeof raw.classic === 'object' ? raw.classic : {};
-  const dailyIn = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
   const levels = sanitizeLevels(raw.levels);
   const stats = {
     best: toNonNegInt(statsIn.best),
@@ -105,8 +103,6 @@ export function sanitizeSave(raw) {
   };
   const classicBest = toNonNegInt(classicIn.best);
   const classicBaseline = toNonNegInt(classicIn.baseline, classicBest);
-  const dailyBest = toNonNegInt(dailyIn.best);
-  const dailyBaseline = toNonNegInt(dailyIn.baseline, dailyBest);
   stats.best = Math.max(stats.best, classicBest);
   return {
     version: 1,
@@ -117,14 +113,9 @@ export function sanitizeSave(raw) {
       baseline: classicBaseline,
       engine: classicIn.engine && typeof classicIn.engine === 'object' ? classicIn.engine : null,
     },
-    daily: {
-      date: typeof dailyIn.date === 'string' ? dailyIn.date : '',
-      best: dailyBest,
-      baseline: dailyBaseline,
-      engine: dailyIn.engine && typeof dailyIn.engine === 'object' ? dailyIn.engine : null,
-    },
     levels,
-    activeMode: raw.activeMode === 'daily' || raw.activeMode === 'levels' ? raw.activeMode : 'classic',
+    // 旧存档的每日模式已下线：回到经典模式，旧 daily 数据不再保留。
+    activeMode: raw.activeMode === 'levels' ? 'levels' : 'classic',
   };
 }
 

@@ -7,7 +7,6 @@ import {
   GameEngine,
   BOARD_SIZE,
   SHAPE_BY_ID,
-  dailySeedFor,
   canPlace,
   fullRowsAndCols,
   OPENING_BONUS,
@@ -26,6 +25,7 @@ import {
   formatGoalProgress,
 } from './core/levels.js';
 import { LevelEngine } from './core/level-engine.js';
+import { ENDING_FADE_MS, ENDING_PANEL_DELAY_MS, endingKindFor } from './core/ending-rules.js';
 import { loadSave, writeSave, TONES } from './store.js';
 import { hashSeed } from './core/rng.js';
 import { SoundEngine } from './ui/audio.js';
@@ -54,17 +54,8 @@ const TONE_LABELS = Object.freeze({
 });
 /** 触屏/触控笔拿起时，木块底边与手指保持的棋盘行距（格） */
 const TOUCH_PICKUP_GAP_CELLS = 1.4;
-
-function getToday(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return {
-    key: `${y}-${m}-${d}`,
-    short: `${date.getMonth() + 1}月${date.getDate()}日`,
-    weekday: `周${'日一二三四五六'[date.getDay()]}`,
-  };
-}
+/** 无空间可下后留给玩家拿起剩余木块的缓冲时间（毫秒）。 */
+const NO_SPACE_GRACE_MS = 1500;
 
 function randomSeed() {
   try {
@@ -100,7 +91,6 @@ const dom = {
   comboMult: $('#combo-mult'),
   modeNote: $('#mode-note'),
   tabClassic: $('#tab-classic'),
-  tabDaily: $('#tab-daily'),
   tabLevels: $('#tab-levels'),
   btnSound: $('#btn-sound'),
   btnMenu: $('#btn-menu'),
@@ -171,9 +161,8 @@ const sound = new SoundEngine();
 const reduceMedia =
   typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
-let today = getToday();
-let engines = { classic: null, daily: null, levels: null };
-let activeMode = ['classic', 'daily', 'levels'].includes(save.activeMode) ? save.activeMode : 'classic';
+let engines = { classic: null, levels: null };
+let activeMode = save.activeMode === 'levels' ? 'levels' : 'classic';
 let selectedLevelId = LEVEL_BY_ID[save.levels.selected] ? save.levels.selected : DEFAULT_LEVEL_ID;
 let levelOutcome = null;
 let locked = false;
@@ -191,6 +180,11 @@ let resizeRaf = 0;
 let boardGeometryCache = null;
 let dragRaf = 0;
 let pendingDragPoint = null;
+let endingToken = 0;
+let endingTimer = 0;
+let endingResolve = null;
+let endingPending = false;
+let endingGrace = null;
 const overlayStack = [];
 const overlayMeta = new Map();
 const overlayEls = {};
@@ -202,13 +196,137 @@ function isReduced() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 终局渐暗                                                            */
+/* ------------------------------------------------------------------ */
+function clearEndingVisuals() {
+  dom.body.classList.remove('is-ending');
+  delete dom.body.dataset.endingKind;
+  dom.body.style.removeProperty('--ending-fade-ms');
+}
+
+/** 取消尚未完成的结束过渡；已经变成 false 的等待结果不会再打开结算。 */
+function cancelEndingTransition() {
+  endingToken += 1;
+  endingPending = false;
+  if (endingTimer) {
+    clearTimeout(endingTimer);
+    endingTimer = 0;
+  }
+  if (endingResolve) {
+    const resolve = endingResolve;
+    endingResolve = null;
+    resolve(false);
+  }
+  if (endingGrace) {
+    clearTimeout(endingGrace.timer);
+    const grace = endingGrace;
+    endingGrace = null;
+    grace.resolve(false);
+  }
+  clearEndingVisuals();
+}
+
+/** 结束缓冲结束：恢复普通锁定，随后由调用方开始 3 秒渐暗。 */
+function finishNoSpaceGrace(grace) {
+  if (!grace || endingGrace !== grace) return;
+  clearTimeout(grace.timer);
+  endingGrace = null;
+  setInteractionLocked(true);
+  grace.resolve(true);
+}
+
+/**
+ * 无空间可下后不立即变暗：先开放托盘 1.5 秒，玩家可以拿起剩余木块查看。
+ * 在窗口内开始拿起会暂停结束，松手后才开始渐暗；若拖放悬停超时，也不会在手中结束。
+ */
+function waitForNoSpaceGrace() {
+  cancelEndingTransition();
+  return new Promise((resolve) => {
+    const grace = {
+      timer: 0,
+      resolve,
+      deadline: performance.now() + NO_SPACE_GRACE_MS,
+      holding: false,
+      pointerId: null,
+    };
+    endingGrace = grace;
+    endingPending = true;
+    const state = current();
+    // 棋盘仍锁着（已无合法落点），只把剩余的托盘木块设为可拖动。
+    traySlots.forEach((slot, index) => {
+      slot.disabled = !state.pieces[index];
+    });
+    setHint('没有空位了 · 可拿起剩余木块查看，松手后结束');
+    grace.timer = window.setTimeout(() => {
+      grace.timer = 0;
+      if (!grace.holding) finishNoSpaceGrace(grace);
+    }, NO_SPACE_GRACE_MS);
+  });
+}
+
+/** 记下拿起剩余木块的动作；结束窗口内到达的按下都算“还拿着”。 */
+function holdNoSpaceGrace(pointerId) {
+  if (!endingGrace) return;
+  endingGrace.holding = true;
+  endingGrace.pointerId = pointerId;
+}
+
+/** 松手：真正拖动过就立刻开始渐暗；只是轻点则让原来的 1.5 秒窗口继续。 */
+function releaseNoSpaceGrace(pointerId, dragged) {
+  const grace = endingGrace;
+  if (!grace || grace.pointerId !== pointerId) return;
+  grace.holding = false;
+  grace.pointerId = null;
+  if (dragged) {
+    finishNoSpaceGrace(grace);
+    return;
+  }
+  const remaining = grace.deadline - performance.now();
+  if (remaining <= 0) {
+    finishNoSpaceGrace(grace);
+  } else {
+    clearTimeout(grace.timer);
+    grace.timer = window.setTimeout(() => {
+      grace.timer = 0;
+      if (!grace.holding) finishNoSpaceGrace(grace);
+    }, remaining);
+  }
+}
+
+/**
+ * 开始一次不可被普通操作打断的结束过渡。
+ * 暗幕时长同时交给 CSS 变量和等待计时器，避免视觉与结算时机不一致。
+ */
+function beginEndingTransition(kind) {
+  cancelEndingTransition();
+  const token = endingToken;
+  const fadeMs = ENDING_FADE_MS[kind] ?? ENDING_FADE_MS.moves;
+  // 减少动态时，短过渡仍按原行为迅速结束；无空间渐暗承担“看清最后盘面”的功能，保留 3 秒。
+  const delayMs =
+    kind === 'no-space' ? ENDING_PANEL_DELAY_MS['no-space'] : isReduced() ? 120 : ENDING_PANEL_DELAY_MS.moves;
+  endingPending = true;
+  dom.body.dataset.endingKind = kind;
+  dom.body.style.setProperty('--ending-fade-ms', `${fadeMs}ms`);
+  dom.body.classList.add('is-ending');
+  return new Promise((resolve) => {
+    endingResolve = resolve;
+    endingTimer = window.setTimeout(() => {
+      endingTimer = 0;
+      endingResolve = null;
+      endingPending = false;
+      resolve(token === endingToken && dom.body.classList.contains('is-ending'));
+    }, delayMs);
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* 引擎初始化与存档                                                    */
 /* ------------------------------------------------------------------ */
-function tryRestore(snapshot, mode) {
+function tryRestore(snapshot) {
   if (!snapshot) return null;
   try {
     const e = GameEngine.fromJSON(snapshot);
-    if (e.mode !== mode || e.gameOver) return null;
+    if (e.mode !== 'classic' || e.gameOver) return null;
     return e;
   } catch {
     return null;
@@ -217,10 +335,6 @@ function tryRestore(snapshot, mode) {
 
 function newClassicEngine() {
   return new GameEngine({ seed: randomSeed(), mode: 'classic' });
-}
-
-function newDailyEngine() {
-  return new GameEngine({ seed: dailySeedFor(today.key), mode: 'daily' });
 }
 
 function tryRestoreLevel(snapshot, levelId) {
@@ -242,38 +356,24 @@ function initLevels() {
   if (!restored) save.levels.current = null;
 }
 
-/** 开一局新的经典/每日棋，并把“本局开始前的最高分”记为门槛，供结算判断新纪录 */
-function freshEngine(mode) {
-  if (mode === 'daily') {
-    save.daily.baseline = save.daily.best;
-    return newDailyEngine();
-  }
+/** 开一局新的经典棋，并把“本局开始前的最高分”记为门槛，供结算判断新纪录 */
+function freshClassicEngine() {
   save.classic.baseline = save.classic.best;
   return newClassicEngine();
 }
 
 function initEngines() {
-  today = getToday();
-  const classic = tryRestore(save.classic.engine, 'classic');
-  engines.classic = classic || freshEngine('classic');
-
-  if (save.daily.date !== today.key) {
-    save.daily = { date: today.key, best: 0, baseline: 0, engine: null };
-  }
-  const daily = tryRestore(save.daily.engine, 'daily');
-  engines.daily = daily || freshEngine('daily');
-  save.daily.date = today.key;
+  const classic = tryRestore(save.classic.engine);
+  engines.classic = classic || freshClassicEngine();
 
   initLevels();
-  activeMode = ['classic', 'daily', 'levels'].includes(save.activeMode) ? save.activeMode : 'classic';
+  activeMode = save.activeMode === 'levels' ? 'levels' : 'classic';
   hudScore = current().score;
 }
 
 function persist() {
   try {
     save.classic.engine = engines.classic ? engines.classic.toJSON() : null;
-    save.daily.engine = engines.daily ? engines.daily.toJSON() : null;
-    save.daily.date = today.key;
     if (engines.levels) {
       save.levels.selected = selectedLevelId;
       save.levels.current = engines.levels.status === 'playing' ? engines.levels.toJSON() : null;
@@ -521,9 +621,7 @@ function updateSelectionUi() {
 }
 
 function storedBest(mode = activeMode) {
-  if (mode === 'daily') return save.daily.best;
-  if (mode === 'classic') return save.classic.best;
-  return 0;
+  return mode === 'classic' ? save.classic.best : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -611,23 +709,15 @@ function renderHUD({ animateScoreFrom = null, comboBump = false } = {}) {
 
 function renderModeUi() {
   const classic = activeMode === 'classic';
-  const daily = activeMode === 'daily';
   const levelsMode = activeMode === 'levels';
   dom.tabClassic.classList.toggle('is-active', classic);
-  dom.tabDaily.classList.toggle('is-active', daily);
   dom.tabLevels.classList.toggle('is-active', levelsMode);
   dom.tabClassic.setAttribute('aria-selected', String(classic));
-  dom.tabDaily.setAttribute('aria-selected', String(daily));
   dom.tabLevels.setAttribute('aria-selected', String(levelsMode));
   const state = current();
   dom.score.setAttribute('aria-label', `当前得分 ${state.score}`);
   if (classic) {
     dom.modeNote.textContent = !state.openingClaimed && !state.gameOver ? `首消奖励 +${OPENING_BONUS}` : '8×8 · 没有倒计时';
-  } else if (daily) {
-    dom.modeNote.textContent =
-      !state.openingClaimed && !state.gameOver
-        ? `${today.short} · 首消 +${OPENING_BONUS}`
-        : `${today.short} · 每日棋局`;
   } else {
     const levelIndex = LEVELS.findIndex((level) => level.id === state.levelId);
     dom.modeNote.textContent = `第 ${Math.max(0, levelIndex) + 1}/${LEVEL_COUNT} 关 · ${goalShortSummary(state.level.goal)}`;
@@ -759,7 +849,7 @@ function onSlotPointerDown(e) {
   // 这样快速点选下一块不会被 140ms 的防误触窗口吞掉。
   // 拖动末尾浏览器自动补发的合成 click 没有新的 pointerdown，仍会被 onSlotClick/onBoardClick 拦截。
   if (performance.now() < suppressClickUntil) suppressClickUntil = 0;
-  if (locked || drag) return;
+  if ((locked && !endingGrace) || drag) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const slot = e.currentTarget;
   const index = Number(slot.dataset.slot);
@@ -790,6 +880,7 @@ function onSlotPointerDown(e) {
     target: null,
     lastKey: '',
   };
+  if (endingGrace) holdNoSpaceGrace(e.pointerId);
   // 按下木块的一瞬间就出现幽灵块；若只是轻点，松手后移除并交给 click 选中
   pickupGhost(drag);
 }
@@ -860,7 +951,7 @@ function beginDrag() {
   d.slotEl.classList.remove('is-selected');
   d.pieceEl.classList.remove('is-selected');
   sound.play('pick');
-  flashHint('拖到棋盘上，松手吸附 · 拖远取消', 4000);
+  flashHint(endingGrace ? '没有空位了 · 松开后结束' : '拖到棋盘上，松手吸附 · 拖远取消', 4000);
 }
 
 function updateDrag(clientX, clientY) {
@@ -897,7 +988,7 @@ function updateDrag(clientX, clientY) {
   } else {
     d.ghost.classList.add('is-invalid');
     clearPreview();
-    setHint('这里放不下 · 换个位置试试');
+    setHint(endingGrace ? '没有空位了 · 松开后结束' : '这里放不下 · 换个位置试试');
   }
 }
 
@@ -1020,6 +1111,7 @@ function returnGhost(d) {
 function onWindowPointerUp(e) {
   const d = drag;
   if (!d || e.pointerId !== d.pointerId) return;
+  const dragged = d.active;
   // 松手前先把最后一个尚未落到屏幕的拖动帧同步刷入，落点永远按最后手指/鼠标位置判断
   if (dragRaf) {
     cancelAnimationFrame(dragRaf);
@@ -1035,6 +1127,7 @@ function onWindowPointerUp(e) {
     // 没有移动：拿走临时幽灵块，交给按钮的 click 事件处理选择（点选落子仍可用）
     removeGhost(d);
     d.slotEl.classList.remove('is-dragging');
+    releaseNoSpaceGrace(e.pointerId, false);
     return;
   }
   // 只拦下紧接着拖动产生的那一次合成 click，不影响用户随后的正常点选
@@ -1053,12 +1146,15 @@ function onWindowPointerUp(e) {
     sound.play('invalid');
     nopePiece(d.pieceIndex);
   }
+  releaseNoSpaceGrace(e.pointerId, dragged);
 }
 
 function onWindowPointerCancel(e) {
   const d = drag;
   if (!d || e.pointerId !== d.pointerId) return;
+  const dragged = d.active;
   cancelDrag();
+  releaseNoSpaceGrace(e.pointerId, dragged);
 }
 
 function onSlotClick(e) {
@@ -1229,8 +1325,7 @@ async function handlePlace(pieceIndex, row, col) {
 
   const modeAtMove = activeMode;
   const mode = modeAtMove;
-  const baselineAtMove =
-    mode === 'daily' ? save.daily.baseline : mode === 'classic' ? save.classic.baseline : 0;
+  const baselineAtMove = mode === 'classic' ? save.classic.baseline : 0;
   const stageBefore = stageIndexFor(eng.piecesPlaced);
 
   // 选中状态收尾（同时清掉预览）
@@ -1257,10 +1352,9 @@ async function handlePlace(pieceIndex, row, col) {
   setInteractionLocked(true);
 
   // 最高分随当前得分即时刷新：即使中途重开或离开，打出的最高分也不会丢
-  if (mode === 'classic' || mode === 'daily') {
+  if (mode === 'classic') {
     if (result.scoreAfter > storedBest(mode)) {
-      if (mode === 'classic') save.classic.best = result.scoreAfter;
-      else save.daily.best = result.scoreAfter;
+      save.classic.best = result.scoreAfter;
     }
   }
 
@@ -1470,8 +1564,6 @@ async function handlePlace(pieceIndex, row, col) {
     const newBest = result.scoreAfter > prevBest && result.scoreAfter > 0;
     if (mode === 'classic') {
       save.classic.best = Math.max(save.classic.best, result.scoreAfter);
-    } else {
-      save.daily.best = Math.max(save.daily.best, result.scoreAfter);
     }
     save.stats.games += 1;
     save.stats.best = Math.max(save.stats.best, result.scoreAfter, save.classic.best);
@@ -1484,8 +1576,13 @@ async function handlePlace(pieceIndex, row, col) {
     locked = true;
     setInteractionLocked(true);
     setHint();
-    // 结束过渡：先让整屏渐暗并响失败音效，等画面暗下来后在屏幕正中弹出“重新开始/菜单”
-    dom.body.classList.add('is-ending');
+    const endingKind = endingKindFor(eng, result);
+    if (endingKind === 'no-space') {
+      // 先留 1.5 秒观察窗；若玩家拿起剩余木块，则一直等到松手才开始结束。
+      const canEnterEnding = await waitForNoSpaceGrace();
+      if (!canEnterEnding) return false;
+    }
+    // 结束过渡：无路可走时用 3 秒慢慢暗下来，让人看清最后盘面；结算等暗幕完成后再出现。
     sound.play('gameover');
     vibrate([20, 40, 26, 50, 18, 72, 26]);
     const linesText =
@@ -1493,8 +1590,9 @@ async function handlePlace(pieceIndex, row, col) {
         ? `消除 ${result.lines} 条线，连击 ${result.comboAfter}，本步 +${result.gain} 分。`
         : `本步 +${result.gain} 分。`;
     announce(`${linesText}本局结束，总分 ${result.scoreAfter}。`);
-    await wait(reduce ? 120 : 600);
-    showGameOver(result, mode, newBest, prevBest);
+    const canSettle = await beginEndingTransition(endingKind);
+    if (!canSettle) return false;
+    showGameOver(result, newBest, prevBest);
     return true;
   }
 
@@ -1520,17 +1618,17 @@ function quoteFor(result) {
   return '「慢一点，反而摆得更远。」';
 }
 
-function showGameOver(result, mode, newBest, prevBest) {
-  dom.resultEyebrow.textContent = mode === 'daily' ? `每日棋局 · ${today.short}` : '本局结束';
+function showGameOver(result, newBest, prevBest) {
+  dom.resultEyebrow.textContent = '本局结束';
   dom.resultTitle.textContent = newBest ? '这一局，摆出了新纪录' : '摆到这里，也很好了';
   dom.resultScore.textContent = fmt(result.scoreAfter);
   dom.newBest.hidden = !newBest;
-  const bestNow = mode === 'daily' ? save.daily.best : save.classic.best;
+  const bestNow = save.classic.best;
   dom.resultSub.textContent = newBest
     ? prevBest > 0
       ? `超过了之前的 ${fmt(prevBest)} 分`
       : '第一次记录，就由你来写下'
-    : `${mode === 'daily' ? '今日最佳' : '历史最佳'} ${fmt(bestNow)} 分`;
+    : `历史最佳 ${fmt(bestNow)} 分`;
   dom.resultLines.textContent = fmt(current().lines);
   dom.resultCombo.textContent = fmt(current().maxCombo);
   dom.resultPieces.textContent = fmt(current().piecesPlaced);
@@ -1573,7 +1671,11 @@ async function finishLevelAttempt(result) {
   const reduce = isReduced();
 
   if (result.failed) {
-    dom.body.classList.add('is-ending');
+    const endingKind = endingKindFor(eng, result);
+    if (endingKind === 'no-space') {
+      const canEnterEnding = await waitForNoSpaceGrace();
+      if (!canEnterEnding) return false;
+    }
     sound.play('gameover');
     vibrate([20, 40, 26, 50, 18, 72, 26]);
     const reason =
@@ -1581,7 +1683,8 @@ async function finishLevelAttempt(result) {
         ? '没有可继续落子的位置了'
         : `步数用完了（${eng.moves}/${level.maxMoves}）`;
     announce(`第 ${levelOrdinal(level.id)} 关未完成：${reason}。目标进度：${formatGoalProgress(eng.goalParts())}。`);
-    await wait(reduce ? 120 : 600);
+    const canSettle = await beginEndingTransition(endingKind);
+    if (!canSettle) return false;
     showLevelResult(result, { firstClear: false, newBest: false });
     return true;
   }
@@ -1773,7 +1876,7 @@ function returnToClassicFromLevels() {
 function resetRuntime() {
   clearTimeout(boardFxTimer);
   dom.boardWrap.classList.remove('is-shaking', 'is-full-clear', 'tier-1', 'tier-2', 'tier-3', 'tier-4');
-  dom.body.classList.remove('is-ending');
+  cancelEndingTransition();
   cancelDrag();
   selectedSlot = null;
   preview = null;
@@ -1784,25 +1887,10 @@ function resetRuntime() {
   if (fx) fx.clearAll();
 }
 
-function refreshDateIfNeeded() {
-  const now = getToday();
-  if (now.key === today.key) return false;
-  today = now;
-  save.daily = { date: today.key, best: 0, baseline: 0, engine: null };
-  engines.daily = freshEngine('daily');
-  if (activeMode === 'daily') {
-    resetRuntime();
-    renderAll();
-  } else {
-    renderModeUi();
-  }
-  persist();
-  return true;
-}
-
 function switchMode(mode) {
-  if (mode !== 'classic' && mode !== 'daily' && mode !== 'levels') return;
+  if (mode !== 'classic' && mode !== 'levels') return;
   if (overlayStack.length) return;
+  if (endingPending) return;
   // 结算动画进行中不允许切换；已经结束时允许直接切走，开始另一模式的棋局
   if (locked && !current().gameOver) return;
   if (mode === activeMode) {
@@ -1819,11 +1907,10 @@ function switchMode(mode) {
   persist();
   activeMode = mode;
   save.activeMode = mode;
-  if (mode === 'daily') refreshDateIfNeeded();
   if (mode === 'levels') {
     if (!engines.levels || engines.levels.status !== 'playing') engines.levels = new LevelEngine(selectedLevelId);
   } else if (engines[mode].gameOver) {
-    engines[mode] = freshEngine(mode);
+    engines[mode] = freshClassicEngine();
   }
   resetRuntime();
   renderAll();
@@ -1833,12 +1920,13 @@ function switchMode(mode) {
     announce('已切换到闯关模式');
     openLevelSelect();
   } else {
-    announce(mode === 'daily' ? `已切换到每日棋局，${today.short}` : '已切换到经典模式');
+    announce('已切换到经典模式');
   }
 }
 
 function startNewGame(mode = activeMode) {
   if (overlayStack.length) return;
+  if (endingPending) return;
   cancelDrag();
   selectedSlot = null;
   clearPreview();
@@ -1851,12 +1939,11 @@ function startNewGame(mode = activeMode) {
     announce(`重新开始第 ${levelOrdinal(selectedLevelId)} 关`);
     return;
   }
-  if (mode === 'daily') refreshDateIfNeeded();
-  engines[mode] = freshEngine(mode);
+  engines.classic = freshClassicEngine();
   renderAll();
   persist();
   sound.play('refill');
-  announce(mode === 'daily' ? '新的一局每日棋局开始了' : '新的一局开始了');
+  announce('新的一局开始了');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1908,7 +1995,7 @@ function closeOverlay(name, { restoreFocus = true } = {}) {
   overlayStack.splice(idx, 1);
   const el = overlayEls[name];
   el.classList.remove('is-open');
-  if (name === 'gameover' || name === 'level-result') dom.body.classList.remove('is-ending');
+  if (name === 'gameover' || name === 'level-result') cancelEndingTransition();
   const meta = overlayMeta.get(name) || { timer: 0, lastFocus: null };
   clearTimeout(meta.timer);
   meta.timer = window.setTimeout(() => {
@@ -1974,7 +2061,7 @@ function trapFocus(e) {
 }
 
 function updateMenuUi() {
-  dom.statBest.textContent = fmt(Math.max(save.stats.best, save.classic.best, save.daily.best));
+  dom.statBest.textContent = fmt(Math.max(save.stats.best, save.classic.best));
   dom.statGames.textContent = fmt(save.stats.games);
   dom.statCombo.textContent = fmt(save.stats.maxCombo);
   dom.statLines.textContent = fmt(save.stats.totalLines);
@@ -2024,7 +2111,7 @@ async function copyText(text) {
 
 async function shareResult() {
   const eng = current();
-  const modeLabel = activeMode === 'daily' ? `每日棋局（${today.short}）` : '经典模式';
+  const modeLabel = '经典模式';
   const text = `我在《木息方块》${modeLabel}拿到了 ${fmt(eng.score)} 分，消除 ${fmt(eng.lines)} 条线，最高连击 ×${fmt(eng.maxCombo)}。来一起摆三块木头吧。`;
   if (navigator.share) {
     try {
@@ -2105,7 +2192,7 @@ function bindEvents() {
   });
 
   dom.btnMenu.addEventListener('click', () => {
-    if (locked && !current().gameOver) return;
+    if (endingPending || (locked && !current().gameOver)) return;
     ensureAudio();
     sound.play('ui');
     openMenu();
@@ -2115,10 +2202,6 @@ function bindEvents() {
   dom.tabClassic.addEventListener('click', () => {
     ensureAudio();
     switchMode('classic');
-  });
-  dom.tabDaily.addEventListener('click', () => {
-    ensureAudio();
-    switchMode('daily');
   });
   dom.tabLevels.addEventListener('click', () => {
     ensureAudio();
@@ -2309,7 +2392,6 @@ function bindEvents() {
       if (drag) cancelDrag();
       persist();
     } else {
-      refreshDateIfNeeded();
       invalidateBoardGeometry();
       if (fx) fx.resize();
     }
@@ -2393,9 +2475,15 @@ function init() {
       snapshot: () => ({
         activeMode,
         locked,
+        ending: {
+          kind: dom.body.dataset.endingKind || null,
+          pending: endingPending,
+          grace: Boolean(endingGrace),
+          holding: Boolean(endingGrace?.holding),
+          fadeMs: Number(dom.body.style.getPropertyValue('--ending-fade-ms').replace('ms', '')) || 0,
+        },
         selectedSlot,
         classic: engines.classic.toJSON(),
-        daily: engines.daily.toJSON(),
         levels: {
           ...engines.levels.toJSON(),
           selected: selectedLevelId,
@@ -2411,7 +2499,6 @@ function init() {
         prefs: { ...save.prefs },
         stats: { ...save.stats },
         overlayStack: [...overlayStack],
-        today: { ...today },
       }),
     };
   }

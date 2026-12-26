@@ -28,13 +28,13 @@ describe('本地存档 store', () => {
     expect(s.prefs).toEqual(defaultPrefs());
     expect(s.stats).toEqual({ best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 });
     expect(s.classic).toMatchObject({ best: 0, baseline: 0, engine: null });
-    expect(s.daily).toMatchObject({ date: '', best: 0, baseline: 0, engine: null });
+    expect(s).not.toHaveProperty('daily');
     expect(s.levels).toEqual(defaultLevels());
     expect(s.levels).toEqual({ selected: '1-1', records: {}, current: null });
     expect(s.activeMode).toBe('classic');
   });
 
-  it('旧存档缺少 levels 字段时自动补默认值并保留经典/每日进度', () => {
+  it('旧存档缺少 levels 时补默认值，已下线的每日进度丢弃并回到经典', () => {
     const old = {
       version: 1,
       prefs: { tone: 'moss', seenHowTo: true },
@@ -46,8 +46,8 @@ describe('本地存档 store', () => {
     const s = sanitizeSave(old);
     expect(s.levels).toEqual({ selected: '1-1', records: {}, current: null });
     expect(s.classic.best).toBe(321);
-    expect(s.daily.best).toBe(99);
-    expect(s.activeMode).toBe('daily');
+    expect(s).not.toHaveProperty('daily');
+    expect(s.activeMode).toBe('classic');
   });
 
   it('levels 存档保留最佳星级、通关标记、最近选关与运行快照，并清洗损坏内容', () => {
@@ -160,10 +160,7 @@ describe('本地存档 store', () => {
     expect(s.classic.best).toBe(120);
     expect(s.classic.baseline).toBe(120);
     expect(s.classic.engine).toBe(null);
-    expect(s.daily.date).toBe('');
-    expect(s.daily.best).toBe(300);
-    expect(s.daily.baseline).toBe(200);
-    expect(s.daily.engine).toEqual({ version: 1 });
+    expect(s).not.toHaveProperty('daily');
     expect(s.activeMode).toBe('classic');
   });
 

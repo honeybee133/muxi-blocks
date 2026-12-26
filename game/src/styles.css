@@ -611,7 +611,6 @@ button:focus-visible {
   opacity: 0.92;
   text-shadow: 0 1px 0 rgba(255, 235, 200, 0.25);
 }
-
 /* ---------- 棋盘 ---------- */
 .board-area {
   position: relative;
@@ -1233,7 +1232,7 @@ button:focus-visible {
   opacity: 0;
   background:
     radial-gradient(90% 68% at 50% 34%, rgba(45, 25, 9, 0.6), rgba(20, 10, 4, 0.9) 72%, rgba(9, 4, 1, 0.96));
-  transition: opacity 0.58s ease;
+  transition: opacity var(--ending-fade-ms, 580ms) linear;
 }
 body.is-ending .gameover-veil {
   opacity: 1;
@@ -2352,6 +2351,10 @@ html[data-motion="reduced"] .fx-float {
 }
 html[data-motion="reduced"] .gameover-veil {
   transition-duration: 0.01ms !important;
+}
+/* 功能性渐暗要留足看清最后盘面的时间；减少动态只去掉位移与弹跳，不缩短这 3 秒。 */
+html[data-motion="reduced"] body[data-ending-kind="no-space"] .gameover-veil {
+  transition-duration: var(--ending-fade-ms, 3000ms) !important;
 }
 @keyframes floatFade {
   0% { opacity: 0; transform: translate(-50%, -60%); }

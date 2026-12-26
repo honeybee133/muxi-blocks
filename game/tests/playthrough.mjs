@@ -70,7 +70,6 @@ const save = {
   prefs: { muted: true, sfx: true, ambience: true, haptics: true, reduceMotion: false, tone: 'honey', seenHowTo: true },
   stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 },
   classic: { best: 0, baseline: 0, engine: firstEngine.toJSON() },
-  daily: { date: '', best: 0, baseline: 0, engine: null },
   activeMode: 'classic',
 };
 await page.addInitScript(({ key, data }) => {

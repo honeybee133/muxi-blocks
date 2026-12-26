@@ -1,5 +1,7 @@
 # 16 · 分数自动难度与自然连锁手牌
 
+> **现行规则已更新**：分数难度现为 8 档，各档只区分连锁尝试概率（8% 起，每档 +11 个百分点，最高 85%），不再随分数改变形状倍率、目标线或清风收尾。现行定义见 [`score-difficulty-chain-tiers.md`](score-difficulty-chain-tiers.md)；本文保留 v1.8 六档多参数模型的实现与验收记录。
+
 > 分支：`fix/natural-chain`（修正已合入的连锁锁链设计）
 > 范围：经典/每日模式按本局分数自动进入 6 档难度；各档位按概率生成「自然连锁手牌」；闯关模式与计分公式不变；**不新增任何难度档位/升档提示**。
 > 相关文件：`game/src/core/engine.js`、`game/tests/engine.test.js`、`game/tests/e2e.mjs`、`game/scripts/balance.mjs`、`game/src/main.js`、`game/src/styles.css`、`docs/02-game-design.md`
