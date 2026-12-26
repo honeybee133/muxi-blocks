@@ -12,7 +12,8 @@
  *     形状权重、清线目标与清风收尾随档位收紧，档位只影响后台规则、不向玩家提示；
  *   - 生成 10 种常规矩形/直条 + 拐角/L/J/T/S/Z 共 30 种形状，不生成 1/2 格与五格异形；
  *     任意档位所有形状权重都大于 0；
- *   - 各档位按概率出现“连锁手牌”：三块按顺序链接，当前块必须整块消除才能解锁下一块；
+ *   - 各档位按概率生成“自然连锁手牌”：三块始终全部可用；发牌时优先选择在真实盘面上
+ *     顺序敏感、选错更容易自然无格可放的牌组，但不锁槽、不拒绝落子、不强制判负；
  *   - 补牌强制保证存在“三块依次合法放下且至少消除一条线”的顺序，避免无解手牌；
  *   - 当前手牌与补牌都无法放置时游戏结束。
  */
@@ -34,7 +35,7 @@ export const SWEEP_COOLDOWN_MOVES = 9;
 /**
  * 分数难度档位（按本局当前分数自动提升，不向玩家显示档位提示）。
  * - 形状权重倍率始终大于 0：任意档位下 30 种启用形状都有概率出现；
- * - `chainChance`：每次生成手牌/补牌时尝试构造“连锁手牌”的概率（各档均大于 0，逐档提高）；
+ * - `chainChance`：每次生成手牌/补牌时尝试构造“自然连锁手牌”的概率（各档均大于 0，逐档提高）；
  * - `sweepMax/sweepCooldown`：清风收尾门槛随档位收紧。
  */
 export const DIFFICULTY_TIERS = Object.freeze([
@@ -389,26 +390,6 @@ function applyPieceOnMask(occ, pieceMask) {
   return { mask: clearMask === 0n ? filled : filled & ~clearMask, clearMask };
 }
 
-function placementMaskAt(shape, row, col) {
-  let mask = 0n;
-  for (const [dr, dc] of shape.cells) {
-    mask |= 1n << BigInt((row + dr) * BOARD_SIZE + col + dc);
-  }
-  return mask;
-}
-
-/**
- * 落子是否会把该块“整块消除”：至少消一条线，且该块占用的每一格都在本次消线里。
- * 连锁手牌用这个严格条件判断“上一块消除才能放下下一块”。
- */
-function placementClearsWholePiece(board, shape, row, col) {
-  if (!canPlace(board, shape, row, col)) return false;
-  const occ = boardBitmask(board);
-  const pieceMask = placementMaskAt(shape, row, col);
-  const clearMask = lineClearMaskFor(occ | pieceMask);
-  return clearMask !== 0n && (pieceMask & ~clearMask) === 0n;
-}
-
 const EASY_TIER_SHAPE_IDS = new Set(['h3', 'v3', 'h4', 'v4', 'sq2']);
 
 function isAwkwardTierShape(id) {
@@ -510,6 +491,68 @@ export function chainTrayIsPlayable(board, shapeIds, { budget = 5000 } = {}) {
   return search(occ, 0);
 }
 
+function hasPlacementOnMask(mask, shapeId) {
+  const placements = placementMasksFor(shapeId);
+  for (let k = 0; k < placements.length; k += 1) {
+    if (!(mask & placements[k])) return true;
+  }
+  return false;
+}
+
+/**
+ * 评估三块手牌在当前棋盘上的“自然顺序敏感度”（不修改棋盘，不计分/清风收尾）：
+ * - totalFirstMoves：三个槽位全部合法第一步数量；
+ * - immediateDead：落子后另外两块都无任何合法落点的第一步数量（真实对局会立刻结束）；
+ * - safeSlots：存在至少一个可让剩余两块继续合法放下的槽位数量；
+ * - wrongDeadMoves：无法把三块全部合法放下的第一步数量。
+ */
+export function trayOrderProfile(board, pieces) {
+  const occ = boardBitmask(board);
+  const slots = pieces
+    .map((id, index) => ({ id, index }))
+    .filter((item) => Boolean(item.id));
+  let totalFirstMoves = 0;
+  let completableFirstMoves = 0;
+  let wrongDeadMoves = 0;
+  let immediateDead = 0;
+  const safeSlotIndexes = new Set();
+  for (let slot = 0; slot < slots.length; slot += 1) {
+    const item = slots[slot];
+    const remaining = slots.filter((_, i) => i !== slot).map((entry) => entry.id);
+    const placements = placementMasksFor(item.id);
+    let slotSafe = false;
+    for (let k = 0; k < placements.length; k += 1) {
+      const pieceMask = placements[k];
+      if (occ & pieceMask) continue;
+      totalFirstMoves += 1;
+      const filled = occ | pieceMask;
+      const clearMask = lineClearMaskFor(filled);
+      const next = clearMask === 0n ? filled : filled & ~clearMask;
+      const anyPlace = remaining.some((id) => hasPlacementOnMask(next, id));
+      if (!anyPlace) immediateDead += 1;
+      let canComplete = false;
+      if (anyPlace) {
+        canComplete = canPlaceSequence(next, remaining, { budget: 300 });
+      }
+      if (canComplete) {
+        completableFirstMoves += 1;
+        slotSafe = true;
+      } else {
+        wrongDeadMoves += 1;
+      }
+    }
+    if (slotSafe) safeSlotIndexes.add(item.index);
+  }
+  return {
+    totalSlots: slots.length,
+    safeSlots: safeSlotIndexes.size,
+    totalFirstMoves,
+    completableFirstMoves,
+    wrongDeadMoves,
+    immediateDead,
+  };
+}
+
 export function dailySeedFor(dateKey) {
   return hashSeed(`muxi-daily:${dateKey}`);
 }
@@ -549,16 +592,12 @@ export class GameEngine {
     this.openingClaimed = false;
     this.lastSweepAt = -999;
     this._pendingRescue = null;
-    this._pendingChain = false;
-    this.chain = null;
+    this.lastTrayKind = 'normal';
     // 每局随机难度/清屏系数：不再保证每局开局都轻松，后续权重也会受它影响。
     this.difficulty = Math.round((DIFFICULTY_MIN + this.rng.next() * (DIFFICULTY_MAX - DIFFICULTY_MIN)) * 1000) / 1000;
     // 开局随机预置方块场景，再随机抽初始手牌。
     this.board = this._seedOpeningBoard();
     this.pieces = this._generateTray();
-    this.chain = this._pendingChain ? { active: 0 } : null;
-    this._pendingChain = false;
-    this._normalizeChain();
     this._pendingRescue = null;
   }
 
@@ -592,18 +631,10 @@ export class GameEngine {
     this.openingClaimed = Boolean(snapshot.openingClaimed);
     this.lastSweepAt = Number.isFinite(snapshot.lastSweepAt) ? snapshot.lastSweepAt : -999;
     this._pendingRescue = null;
-    this._pendingChain = false;
-    this.chain =
-      snapshot.chain &&
-      Number.isInteger(snapshot.chain.active) &&
-      snapshot.chain.active >= 0 &&
-      snapshot.chain.active <= 2
-        ? { active: snapshot.chain.active }
-        : null;
+    this.lastTrayKind = 'normal';
     this.difficulty = Number.isFinite(snapshot.difficulty)
       ? Math.max(0, Math.min(1, snapshot.difficulty))
       : 0.3;
-    this._normalizeChain();
   }
 
   toJSON() {
@@ -626,70 +657,12 @@ export class GameEngine {
       openingClaimed: this.openingClaimed,
       lastSweepAt: this.lastSweepAt,
       difficulty: this.difficulty,
-      chain: this.chain ? { active: this.chain.active } : null,
     };
   }
 
   /** 按当前分数自动计算的难度档位下标（0–5）；不写入快照，由 score 推导。 */
   get difficultyTier() {
     return difficultyTierForScore(this.score);
-  }
-
-  /** 当前连锁手牌中，某个槽位是否被锁住（只能操作 active 槽）。 */
-  isChainLocked(pieceIndex) {
-    return Boolean(this.chain && pieceIndex !== this.chain.active);
-  }
-
-  /**
-   * 连锁手牌的落子限制原因：
-   * - 'locked'：不是当前解锁槽；
-   * - 'must-clear'：落点合法但无法把当前块整块消除；
-   * - null：可以落子（非连锁手牌或满足连锁条件）。
-   * 非法落点（越界/占用）返回 null，仍由原有 canPlace/place 处理。
-   */
-  chainBlockReason(pieceIndex, row, col) {
-    if (!this.chain) return null;
-    if (pieceIndex !== this.chain.active) return 'locked';
-    const shapeId = this.pieces[pieceIndex];
-    if (!shapeId) return null;
-    const shape = getShape(shapeId);
-    if (!canPlace(this.board, shape, row, col)) return null;
-    return placementClearsWholePiece(this.board, shape, row, col) ? null : 'must-clear';
-  }
-
-  /** 连锁状态下活动块若已无任何“整块消除”的落点，自动解开剩余锁链，避免死局。 */
-  _normalizeChain() {
-    if (!this.chain) return;
-    const active = this.chain.active;
-    if (
-      !Number.isInteger(active) ||
-      active < 0 ||
-      active >= this.pieces.length ||
-      !this.pieces[active]
-    ) {
-      this.chain = null;
-      return;
-    }
-    for (let i = 0; i < active; i += 1) {
-      if (this.pieces[i]) {
-        this.chain = null;
-        return;
-      }
-    }
-    const shape = getShape(this.pieces[active]);
-    const occ = boardBitmask(this.board);
-    const placements = placementMasksFor(shape.id);
-    let feasible = false;
-    for (let k = 0; k < placements.length; k += 1) {
-      const pieceMask = placements[k];
-      if (occ & pieceMask) continue;
-      const clearMask = lineClearMaskFor(occ | pieceMask);
-      if (clearMask !== 0n && (pieceMask & ~clearMask) === 0n) {
-        feasible = true;
-        break;
-      }
-    }
-    if (!feasible) this.chain = null;
   }
 
   /** 当前棋盘是否至少还有一个格子可按此形状放下 */
@@ -983,9 +956,9 @@ export class GameEngine {
   }
 
   /**
-   * 构造连锁手牌：寻找有序三块，使得每一步都合法、至少消一条线，
-   * 且本次落下的这块全部格都被本次消线清除（整块消除）。
-   * 全部 30 种启用形状的权重都 >0，只影响选择概率；失败则回退普通可消线手牌。
+   * 构造自然连锁手牌：在满足“预期顺序可依次整块消除”的候选中，
+   * 优先选择在当前真实棋盘上顺序更敏感的候选（错放更容易立刻死局/更难完成）。
+   * 不会修改棋盘，也不会限制三块的使用；全部 30 种启用形状权重都 >0。
    */
   _constructChainTray(occupiedMask, tier = this.difficultyTier) {
     const tierIndex = Math.max(
@@ -1001,8 +974,17 @@ export class GameEngine {
     if (!active.length) return null;
     let budget = 480;
     const picked = [];
+    const candidates = [];
+    const seenTrays = new Set();
     const search = (mask) => {
-      if (picked.length === 3) return true;
+      if (picked.length === 3) {
+        const key = picked.join('|');
+        if (!seenTrays.has(key)) {
+          seenTrays.add(key);
+          candidates.push(picked.slice());
+        }
+        return candidates.length >= 4;
+      }
       if (budget <= 0) return false;
       budget -= 1;
       const moves = [];
@@ -1027,13 +1009,40 @@ export class GameEngine {
       const ordered = this._weightedFirstOrder(moves);
       for (const move of ordered) {
         picked.push(move.id);
-        if (search(move.next)) return true;
+        const done = search(move.next);
         picked.pop();
+        if (done) return true;
         if (budget <= 0) break;
       }
       return false;
     };
-    return search(occupiedMask) ? picked.slice() : null;
+    search(occupiedMask);
+    if (!candidates.length) return null;
+    let best = null;
+    let bestScore = null;
+    for (const candidate of candidates) {
+      const profile = trayOrderProfile(this.board, candidate);
+      const score = [
+        profile.immediateDead > 0 ? 1 : 0,
+        profile.immediateDead,
+        -profile.safeSlots,
+        profile.wrongDeadMoves,
+      ];
+      let better = !bestScore;
+      if (bestScore) {
+        for (let i = 0; i < score.length; i += 1) {
+          if (score[i] !== bestScore[i]) {
+            better = score[i] > bestScore[i];
+            break;
+          }
+        }
+      }
+      if (better) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+    return best ? best.slice() : null;
   }
 
   /**
@@ -1190,13 +1199,13 @@ export class GameEngine {
     const tier = this.difficultyTier;
     const occupancy = countFilled(this.board) / CELL_COUNT;
     const occupiedMask = boardBitmask(this.board);
-    this._pendingChain = false;
+    this.lastTrayKind = 'normal';
     // 各档位都按概率尝试连锁手牌；构造失败则照常走普通可消线补牌。
     const tierCfg = DIFFICULTY_TIERS[tier];
     if (tierCfg.chainChance > 0 && this.rng.next() < tierCfg.chainChance) {
       const chainTray = this._constructChainTray(occupiedMask, tier);
       if (chainTray) {
-        this._pendingChain = true;
+        this.lastTrayKind = 'chain';
         return chainTray;
       }
     }
@@ -1239,14 +1248,9 @@ export class GameEngine {
     const shape = getShape(shapeId);
     if (!Number.isInteger(row) || !Number.isInteger(col)) return null;
     if (!canPlace(this.board, shape, row, col)) return null;
-    if (this.chain) {
-      if (pieceIndex !== this.chain.active) return null;
-      if (!placementClearsWholePiece(this.board, shape, row, col)) return null;
-    }
 
     const tierBefore = this.difficultyTier;
     const sweepRule = sweepRuleForTier(tierBefore);
-    const chainWasActive = Boolean(this.chain);
     const scoreBefore = this.score;
     const comboBefore = this.combo;
     const tileId = this.nextTileId;
@@ -1324,23 +1328,14 @@ export class GameEngine {
     this.piecesPlaced += 1;
     this.moves += 1;
     this.pieces[pieceIndex] = null;
-    if (chainWasActive) {
-      const next = pieceIndex + 1;
-      this.chain = next < this.pieces.length && this.pieces[next] ? { active: next } : null;
-      this._normalizeChain();
-    }
 
     let trayRefilled = false;
     let rescue = null;
     if (this.pieces.every((id) => id === null)) {
       this._pendingRescue = null;
-      this.chain = null;
       this.pieces = this._generateTray();
       rescue = this._pendingRescue ? { ...this._pendingRescue } : null;
       this._pendingRescue = null;
-      this.chain = this._pendingChain ? { active: 0 } : null;
-      this._pendingChain = false;
-      this._normalizeChain();
       this.trayNo += 1;
       trayRefilled = true;
     }
@@ -1376,7 +1371,7 @@ export class GameEngine {
       scoreAfter: this.score,
       difficultyTierBefore: tierBefore,
       difficultyTierAfter: this.difficultyTier,
-      chainAfter: this.chain ? { active: this.chain.active } : null,
+      trayKind: this.lastTrayKind,
       trayRefilled,
       trayNo: this.trayNo,
       piecesAfter: [...this.pieces],

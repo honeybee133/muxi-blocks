@@ -11,6 +11,7 @@ import {
   DIFFICULTY_TIERS,
   difficultyTierForScore,
   chainTrayIsPlayable,
+  trayOrderProfile,
 } from '../src/core/engine.js';
 
 const GAMES = Math.max(1, Number(process.argv[2]) || 200);
@@ -19,11 +20,7 @@ function allMoves(eng) {
   const moves = [];
   eng.pieces.forEach((id, idx) => {
     if (!id) return;
-    if (eng.isChainLocked(idx)) return;
-    for (const p of eng.allPlacements(id)) {
-      if (eng.chainBlockReason(idx, p.row, p.col)) continue;
-      moves.push({ idx, row: p.row, col: p.col, shape: SHAPE_BY_ID[id] });
-    }
+    for (const p of eng.allPlacements(id)) moves.push({ idx, row: p.row, col: p.col, shape: SHAPE_BY_ID[id] });
   });
   return moves;
 }
@@ -60,8 +57,10 @@ const tierStats = DIFFICULTY_TIERS.map((tier) => ({
   name: tier.name,
   trays: 0,
   chainTrays: 0,
+  chainImmediateDead: 0,
+  chainSafeSlots: 0,
+  chainWrongDeadMoves: 0,
   moves: 0,
-  chainMoves: 0,
   clears: 0,
   sweeps: 0,
   easy: 0,
@@ -74,9 +73,13 @@ let invalidChainTrays = 0;
 function recordTray(eng, tier) {
   const stat = tierStats[tier];
   stat.trays += 1;
-  if (eng.chain && eng.chain.active === 0) {
+  if (eng.lastTrayKind === 'chain') {
     stat.chainTrays += 1;
     if (!chainTrayIsPlayable(eng.board, eng.pieces)) invalidChainTrays += 1;
+    const profile = trayOrderProfile(eng.board, eng.pieces);
+    stat.chainImmediateDead += profile.immediateDead;
+    stat.chainSafeSlots += profile.safeSlots;
+    stat.chainWrongDeadMoves += profile.wrongDeadMoves;
   }
 }
 const buckets = [
@@ -97,12 +100,10 @@ for (let seed = 1; seed <= GAMES; seed += 1) {
     const m = chooseMove(eng);
     if (!m) break;
     const before = eng.piecesPlaced;
-    const wasChain = Boolean(eng.chain);
     const res = eng.place(m.idx, m.row, m.col);
     if (!res) break;
     const stat = tierStats[res.difficultyTierBefore];
     stat.moves += 1;
-    if (wasChain) stat.chainMoves += 1;
     if (res.allClear) stat.clears += 1;
     if (res.swept > 0) stat.sweeps += 1;
     stat.placed += 1;
@@ -162,12 +163,14 @@ console.log(
 console.log(
   `难度到达  ${DIFFICULTY_TIERS.map((t, i) => `${i + 1}/6(≥${t.at}) ${reached[i]}/${GAMES}`).join(' · ')}`,
 );
-console.log(`连锁违规  校验失败的连锁手牌 ${invalidChainTrays} 次`);
+console.log(`连锁违规  预期整块消除序列校验失败 ${invalidChainTrays} 次`);
 for (const [i, stat] of tierStats.entries()) {
   const pct = (n, d) => (d ? `${((n / d) * 100).toFixed(1)}%` : '0.0%');
+  const avgChain = (n) => (stat.chainTrays ? (n / stat.chainTrays).toFixed(2) : '0.00');
   console.log(
     `档 ${i + 1}/6(≥${stat.at}) 补牌 ${stat.trays} · 连锁手牌 ${stat.chainTrays}(${pct(stat.chainTrays, stat.trays)}) · ` +
-      `落子 ${stat.moves}(连锁中 ${stat.chainMoves}) · 清屏 ${stat.clears} · 收尾 ${stat.sweeps} · ` +
+      `连锁均 immediateDead ${avgChain(stat.chainImmediateDead)} / safeSlots ${avgChain(stat.chainSafeSlots)} / wrongDeadMoves ${avgChain(stat.chainWrongDeadMoves)} · ` +
+      `落子 ${stat.moves} · 清屏 ${stat.clears} · 收尾 ${stat.sweeps} · ` +
       `形状 简单/刁钻/大块 ${pct(stat.easy, stat.placed)}/${pct(stat.awkward, stat.placed)}/${pct(stat.large, stat.placed)}`,
   );
 }

@@ -1,7 +1,7 @@
 # 02 · 游戏设计文档（GDD）
 
 > 游戏名：**木息方块**（MUXI BLOCKS）  
-> 版本：**v1.8.0**（当前增量：分数自动难度与连锁手牌见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；v1.8 形状见 [`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)；历史：v1.7 见 [`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)、v1.6 见 [`12-v1.6-easier-opening-centered-end.md`](12-v1.6-easier-opening-centered-end.md)、v1.5 见 [`11-v1.5-random-opening-end-fade.md`](11-v1.5-random-opening-end-fade.md)、v1.4 见 [`10-v1.4-half-cell-clear-difficulty.md`](10-v1.4-half-cell-clear-difficulty.md)，以及 [v1.1](05-v1.1-optimization-notes.md)、[v1.2](06-v1.2-drag-pickup.md)、[v1.3](07-v1.3-tolerant-snap.md)）
+> 版本：**v1.8.0**（当前增量：分数自动难度与自然连锁手牌见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；v1.8 形状见 [`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)；历史：v1.7 见 [`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)、v1.6 见 [`12-v1.6-easier-opening-centered-end.md`](12-v1.6-easier-opening-centered-end.md)、v1.5 见 [`11-v1.5-random-opening-end-fade.md`](11-v1.5-random-opening-end-fade.md)、v1.4 见 [`10-v1.4-half-cell-clear-difficulty.md`](10-v1.4-half-cell-clear-difficulty.md)，以及 [v1.1](05-v1.1-optimization-notes.md)、[v1.2](06-v1.2-drag-pickup.md)、[v1.3](07-v1.3-tolerant-snap.md)）
 > 类型：8×8 木质方块消除 / 休闲解谜 / 单手竖屏  
 > 平台：现代浏览器（手机优先，离线单文件可玩）  
 > 设计定位：8×8 木质方块消除游戏。
@@ -170,7 +170,7 @@
 
 ### 3.9 分数自动难度与连锁手牌（分支增量）
 
-- **6 档自动难度**：按本局当前分数 `score` 计算档位下标 `0–5`，阈值 `0 / 1000 / 1600 / 2200 / 2800 / 3600`；新开一局分数归零回到 1 档，旧快照无需迁移。档位只影响后台规则，**不在 HUD/模式说明/教学中显示档位，也不弹升档提示**；`place()` 结果携带 `difficultyTierBefore/After` 供测试与统计，不写入快照，`toJSON().chain` 除外。
+- **6 档自动难度**：按本局当前分数 `score` 计算档位下标 `0–5`，阈值 `0 / 1000 / 1600 / 2200 / 2800 / 3600`；新开一局分数归零回到 1 档，旧快照无需迁移。档位只影响后台规则，**不在 HUD/模式说明/教学中显示档位，也不弹升档提示**；`place()` 结果携带 `difficultyTierBefore/After` 供测试与统计，不写入快照。
 - **档位规则表**（`DIFFICULTY_TIERS`）：
 
 | 档位 | 分数 | 连锁概率 | 目标线最小缺口 | 简单/刁钻/大块倍率 | 清风收尾 上限/冷却 |
@@ -184,12 +184,11 @@
 
   - 简单形为 `h3/v3/h4/v4/sq2`，刁钻形为四格非矩形 `l4-*/t-*/s-*/z-*`，大块为面积 ≥5 的形状；`l3-*` 权重不随档位变化。所有倍率均 >0，**任意档位 30 种启用形状都有概率出现**（权重下限 `0.0001`）。
   - 档位 0 的权重、目标线顺序与 7 格/9 步清风收尾保持 v1.8；连锁概率在档位 0 也生效（8%），因此随机序列与旧版不同。
-- **连锁手牌**：
-  - 每次生成初始手牌或补牌时，按当前档位概率掷骰（走同一 RNG，seed/每日确定性不变）；命中后尝试搜索有序三块，要求按顺序每一步都合法、至少消一条线，并且**本次落下的整块三块/四块全部格都被本次消线清除**；搜索最多 3 层、480 节点预算。失败则按原逻辑回退普通可消线手牌。
-  - 连锁手牌三块仍显示在托盘，只有当前活动槽可拿起；后续槽暗化并带“锁”标记、禁用。活动块落到不能整块消除的位置会被拒绝（木块回托盘、不扣手牌、不加分、不改变状态）；整块消除后解锁下一块；三块依次完成后正常补牌。
-  - **防卡死**：每次推进、补牌、读档后调用 `_normalizeChain()`：若活动块已不存在“合法且能整块消除”的落点（包括玩家走非构造路径的消线），自动解除剩余锁链，恢复普通可放状态；不弹提示。活动块完全无处可放时仍按原结束条件判定。
-  - `chainTrayIsPlayable(board, shapeIds)` 可校验有序三块是否满足每步整块消除；快照新增可选 `chain: null | { active: 0|1|2 }`，旧快照缺失/损坏按 `null` 处理；`_load` 后执行防卡死检查。
-  - 界面只在连锁手牌激活时通过锁标记、活动槽光圈与底部规则提示说明连锁规则；**不出现难度档位、分数阈值或升档提示**。
+- **自然连锁手牌**：
+  - 每次生成初始手牌或补牌时，按当前档位概率掷骰（走同一 RNG，seed/每日确定性不变）；命中后在 480 节点预算内收集最多 4 组有序候选，要求存在一条预期顺序：每一步合法、至少消一条线，并且本次落下的块全部格都被本次消线清除。没有候选时静默回退普通可消线手牌。
+  - 候选用 `trayOrderProfile(board, pieces)` 在真实棋盘上按普通落子/消线模拟评估（不修改棋盘、不计分/清风收尾）：`immediateDead` 为落下后剩余两块都无合法落点的第一步数量，`safeSlots` 为仍可能让剩余两块继续放下的槽位数量，`wrongDeadMoves` 为不能完成全部三块的第一步数量。按 `immediateDead > 0` → `immediateDead` 更多 → `safeSlots` 更少 → `wrongDeadMoves` 更多择优。
+  - **三块始终全部可用**：没有锁、禁用槽、落子拒绝、连锁提示或 `chain` 快照字段；旧快照中多余/损坏的 `chain` 字段会被忽略。错误落子按普通规则执行；只有落子后剩余手牌确实全部无处可放时，才沿用原结束条件结算。开放棋盘上错误落子不一定立刻无格可放，不做强制判负或修改棋盘。
+  - `chainTrayIsPlayable(board, shapeIds)` 仅用于校验预期整块消除顺序；`lastTrayKind` 是不落盘的测试/统计元数据，`place().trayKind` 返回当前发牌类型，界面不使用。
 
 ---
 

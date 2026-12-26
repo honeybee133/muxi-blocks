@@ -35,9 +35,7 @@ function chooseMove(eng) {
   for (let idx = 0; idx < 3; idx += 1) {
     const id = eng.pieces[idx];
     if (!id) continue;
-    if (eng.isChainLocked(idx)) continue;
     for (const p of eng.allPlacements(id)) {
-      if (eng.chainBlockReason(idx, p.row, p.col)) continue;
       const copy = GameEngine.fromJSON(eng.toJSON());
       const res = copy.place(idx, p.row, p.col);
       if (!res) continue;
@@ -65,8 +63,8 @@ page.on('console', (m) => {
   if (m.type() === 'error') errors.push(`console: ${m.text()}`);
 });
 
-// 新难度/连锁规则下选取 seed 31：158 步、1652 分，途中进入第 3 档并出现连锁手牌，最终正常结算
-const firstEngine = new GameEngine({ seed: 31 });
+// 新自然连锁规则下选取 seed 52：155 步、1675 分，途中进入第 3 档并出现连锁发牌，最终正常结算
+const firstEngine = new GameEngine({ seed: 52 });
 const save = {
   version: 1,
   prefs: { muted: true, sfx: true, ambience: true, haptics: true, reduceMotion: false, tone: 'honey', seenHowTo: true },

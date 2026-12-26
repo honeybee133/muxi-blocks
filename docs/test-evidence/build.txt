@@ -8,8 +8,8 @@ transforming...
 rendering chunks...
 [plugin vite:singlefile] 
 
-[plugin vite:singlefile] Inlining: index-BA3KIRkZ.js
-[plugin vite:singlefile] Inlining: style-wGkiVC7p.css
+[plugin vite:singlefile] Inlining: index-r19OFK1r.js
+[plugin vite:singlefile] Inlining: style-CU0VHcTS.css
 computing gzip size...
-dist/index.html  228.71 kB │ gzip: 90.74 kB
-✓ built in 1.35s
+dist/index.html  225.94 kB │ gzip: 90.16 kB
+✓ built in 1.53s

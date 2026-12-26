@@ -5,7 +5,7 @@
 > 配套说明：[`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)、[`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)（历史）。  
 > 测试时间：2026-12-25（初测）、2026-12-26（品牌文案清理后回归，Asia/Shanghai）；环境：ARM64 Linux 容器（Node v24）+ headless Chromium（DPR 2）；**未在实体 Android 手机上安装测试**。
 >
-> 注：本文件 §1–§10 为 v1.8.0 基线记录；当前分支（分数自动难度与连锁手牌）的最新验收数字见 §11，设计与规则见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)。
+> 注：本文件 §1–§10 为 v1.8.0 基线记录；当前分支（分数自动难度与自然连锁手牌）的最新验收数字见 §11，设计与规则见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)。
 
 ---
 
@@ -173,11 +173,11 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 ANDROID_HOME=/opt/android-sdk \
 
 ---
 
-## 11. 当前分支增量验收：分数自动难度与连锁手牌（`feat/score-difficulty-chain`）
+## 11. 当前分支增量验收：分数自动难度与自然连锁手牌（`fix/natural-chain`）
 
-- 设计说明见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；本轮不改版本号与 Android 资产；网页版发布文件 `release/muxi-blocks-v1.8.0.html` / `.zip` 已同步更新用于 Pages 在线部署，APK 仍为旧版。
-- **单元测试：79 / 79 通过**（`engine.test.js` 54 + `store.test.js` 9 + `levels.test.js` 16），见 [`test-evidence/unit-tests.txt`](test-evidence/unit-tests.txt)。新增 10 项覆盖：6 档阈值、形状权重单调与全形状正权重、各档形状覆盖、6 档可消线/连锁整块消除校验、高分档清风收尾上限/冷却、连锁构造与规则、防卡死解锁、快照兼容、跨档补牌与跨多档落点。
-- **端到端验收：14 / 14 组通过**，见 [`test-evidence/e2e.txt`](test-evidence/e2e.txt)。新增「连锁手牌：锁链、整块消除、逐块解锁与刷新恢复」；原「清风：收尾清屏与整理发牌」的死局夹具仍移走 1 格并继续，因连锁掷骰改变 RNG 序列，新手牌由 `['l3-d','s-h','l4-c']` 更新为确定性的 `['z-h','l3-d','t-right']`。
-- **整局真实点击试玩（seed 31）通过**：**158 步、1652 分、68 条线、最高连击 5、37 秒**，途中进入第 3 档并完成连锁手牌；见 [`test-evidence/playthrough.txt`](test-evidence/playthrough.txt)。
-- **200 局平衡模拟**：中位 **3911** / 平均 **5090** / 最高 21038；到达 6 档分别 200/200、180/200、160/200、141/200、126/200、105/200；各档实际连锁占比 1.1%→1.7%→1.9%→3.2%→4.7%→6.5%；连锁序列校验失败 0 次；无对局达到 2000 步上限；详见 [`test-evidence/balance.txt`](test-evidence/balance.txt) 与 docs/16 §5.4。
-- **构建**：单文件 **228.71 KB**（gzip 90.74 KB，原始 **228,711 字节**，SHA-256 `4c81c6aabaf78f0e4e559cd01152e2f2435cc6fdd2fbc4f61b9084529cae045c`），见 [`test-evidence/build.txt`](test-evidence/build.txt)。
+- 设计说明见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；本轮不改版本号与 Android 资产；网页版发布文件 `release/muxi-blocks-v1.8.0.html` / `.zip` 同步重建用于 Pages 在线部署，APK 仍为旧版。
+- **单元测试：79 / 79 通过**（`engine.test.js` 54 + `store.test.js` 9 + `levels.test.js` 16），见 [`test-evidence/unit-tests.txt`](test-evidence/unit-tests.txt)。新增/改写覆盖：6 档阈值、形状权重单调与全形状正权重、各档形状覆盖、6 档可消线/连锁预期整块消除校验、高分档清风收尾上限/冷却、`trayOrderProfile` 与紧凑死局夹具、三块全可用且错误落子按普通规则结束、旧 `chain` 快照忽略、候选顺序敏感度择优、跨档补牌与跨多档落点。
+- **端到端验收：14 / 14 组通过**，见 [`test-evidence/e2e.txt`](test-evidence/e2e.txt)。新增「自然连锁：三块全可用、无锁无拦截、错放按真实盘面结算」：三个槽位全部可用、无锁样式与连锁提示；错误 s-v 落子正常接受（得分 4）后 h3/h4 无落点，按普通流程弹出结束面板；正确 h3 消行后可继续落子与刷新恢复。
+- **整局真实点击试玩（seed 52）通过**：**155 步、1675 分、68 条线、最高连击 4、47 秒**，途中进入第 3 档并出现自然连锁发牌；见 [`test-evidence/playthrough.txt`](test-evidence/playthrough.txt)。
+- **构建**：单文件 **225.94 KB**（gzip 90.16 KB，原始 **225,935 字节**，SHA-256 `6d7f1bb1a6e445e8ea12a447df38554d0fd18742adc43976d73dec67a43f6c79`），见 [`test-evidence/build.txt`](test-evidence/build.txt)。
+- **200 局平衡模拟**：中位 **3201** / 平均 **4477** / 最高 20959；到达 6 档分别 200/200、176/200、155/200、130/200、117/200、96/200；各档实际连锁发牌 69/55/46/72/98/677 次（1.2%/1.8%/1.8%/3.2%/4.0%/6.4%）；预期整块消除序列校验失败 0 次；无对局达到 2000 步上限；详见 [`test-evidence/balance.txt`](test-evidence/balance.txt) 与 docs/16 §5.4。
