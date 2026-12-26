@@ -1,0 +1,19 @@
+{
+  "name": "muxi-blocks-minigame",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "木息方块 · 微信小游戏（M4 自动硬化：内存告警回退、12 关完整回归、坏档恢复、无调试全局生产包）",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:prod": "node scripts/build.mjs --production",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm run build && node scripts/verify-dist.mjs && npm test",
+    "verify:prod": "node scripts/build.mjs --production && node scripts/verify-dist.mjs && node scripts/verify-prod.mjs",
+    "smoke:browser": "npm run build && node scripts/browser-smoke.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.63.0"
+  }
+}
