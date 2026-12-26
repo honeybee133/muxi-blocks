@@ -4,6 +4,8 @@
 > 本轮范围：在 v1.7 基础上**加回拐角（l3-a..d）、L/J（l4-a..h）、T（t-up/down/left/right）、S/Z（s-h/z-h/s-v/z-v）共 20 种积木**；已启用形状 10 → 30 种；仍不发 1/2 格与 U/P/F/W/十字/长 L 五格异形；构造式必可消线、清风整理、清风收尾（≤7 格 / 9 步冷却）全部保留。  
 > 配套说明：[`14-v1.8-corners-lj-t-sz.md`](14-v1.8-corners-lj-t-sz.md)、[`13-v1.7-standard-shapes-clear-sweep.md`](13-v1.7-standard-shapes-clear-sweep.md)（历史）。  
 > 测试时间：2026-12-25（初测）、2026-12-26（品牌文案清理后回归，Asia/Shanghai）；环境：ARM64 Linux 容器（Node v24）+ headless Chromium（DPR 2）；**未在实体 Android 手机上安装测试**。
+>
+> 注：本文件 §1–§10 为 v1.8.0 基线记录；当前分支（分数自动难度与连锁手牌）的最新验收数字见 §11，设计与规则见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)。
 
 ---
 
@@ -168,3 +170,14 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 ANDROID_HOME=/opt/android-sdk \
 ```
 
 最终日志位于 `docs/test-evidence/`：`unit-tests.txt`、`build.txt`、`e2e.txt`、`playthrough.txt`、`balance.txt`、`screenshots.txt`、`android-apk.txt`。
+
+---
+
+## 11. 当前分支增量验收：分数自动难度与连锁手牌（`feat/score-difficulty-chain`）
+
+- 设计说明见 [`16-score-difficulty-tiers.md`](16-score-difficulty-tiers.md)；本轮不改版本号、Android 资产与 `release/`。
+- **单元测试：79 / 79 通过**（`engine.test.js` 54 + `store.test.js` 9 + `levels.test.js` 16），见 [`test-evidence/unit-tests.txt`](test-evidence/unit-tests.txt)。新增 10 项覆盖：6 档阈值、形状权重单调与全形状正权重、各档形状覆盖、6 档可消线/连锁整块消除校验、高分档清风收尾上限/冷却、连锁构造与规则、防卡死解锁、快照兼容、跨档补牌与跨多档落点。
+- **端到端验收：14 / 14 组通过**，见 [`test-evidence/e2e.txt`](test-evidence/e2e.txt)。新增「连锁手牌：锁链、整块消除、逐块解锁与刷新恢复」；原「清风：收尾清屏与整理发牌」的死局夹具仍移走 1 格并继续，因连锁掷骰改变 RNG 序列，新手牌由 `['l3-d','s-h','l4-c']` 更新为确定性的 `['z-h','l3-d','t-right']`。
+- **整局真实点击试玩（seed 31）通过**：**158 步、1652 分、68 条线、最高连击 5、37 秒**，途中进入第 3 档并完成连锁手牌；见 [`test-evidence/playthrough.txt`](test-evidence/playthrough.txt)。
+- **200 局平衡模拟**：中位 **3911** / 平均 **5090** / 最高 21038；到达 6 档分别 200/200、180/200、160/200、141/200、126/200、105/200；各档实际连锁占比 1.1%→1.7%→1.9%→3.2%→4.7%→6.5%；连锁序列校验失败 0 次；无对局达到 2000 步上限；详见 [`test-evidence/balance.txt`](test-evidence/balance.txt) 与 docs/16 §5.4。
+- **构建**：单文件 **228.71 KB**（gzip 90.74 KB，原始 **228,711 字节**，SHA-256 `4c81c6aabaf78f0e4e559cd01152e2f2435cc6fdd2fbc4f61b9084529cae045c`），见 [`test-evidence/build.txt`](test-evidence/build.txt)。

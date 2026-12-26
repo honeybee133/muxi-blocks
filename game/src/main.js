@@ -478,12 +478,17 @@ function renderBoard() {
 
 function renderTray({ entrance = false, relayout = false } = {}) {
   const state = current();
+  const chain = state.chain || null;
   traySlots.forEach((slot, i) => {
     const shapeId = state.pieces[i];
+    const chainLocked = Boolean(chain && shapeId && i !== chain.active);
+    const chainActive = Boolean(chain && shapeId && i === chain.active);
     slot.classList.remove('is-dragging');
     slot.classList.toggle('has-piece', Boolean(shapeId));
     slot.classList.toggle('is-selected', Boolean(shapeId) && selectedSlot === i);
-    slot.disabled = locked || !shapeId;
+    slot.classList.toggle('is-chain-locked', chainLocked);
+    slot.classList.toggle('is-chain-active', chainActive);
+    slot.disabled = locked || !shapeId || chainLocked;
     if (!shapeId) {
       if (slot.firstChild) slot.replaceChildren();
       slot.setAttribute('aria-label', `第 ${i + 1} 个位置，空`);
@@ -506,15 +511,28 @@ function renderTray({ entrance = false, relayout = false } = {}) {
       }
     }
     piece.classList.toggle('is-selected', selectedSlot === i && !locked);
-    slot.setAttribute('aria-label', `${shape.label}，共 ${shape.area} 格${i === 0 ? '' : `，第 ${i + 1} 块`}`);
-    slot.title = `${shape.label} · ${shape.area} 格`;
+    slot.setAttribute(
+      'aria-label',
+      chainLocked
+        ? `${shape.label}，共 ${shape.area} 格，连锁中，先消除当前木块后解锁`
+        : chainActive
+          ? `${shape.label}，共 ${shape.area} 格，连锁当前可放`
+          : `${shape.label}，共 ${shape.area} 格${i === 0 ? '' : `，第 ${i + 1} 块`}`,
+    );
+    slot.title = chainLocked
+      ? `${shape.label} · ${shape.area} 格 · 连锁未解锁`
+      : chainActive
+        ? `${shape.label} · ${shape.area} 格 · 连锁当前`
+        : `${shape.label} · ${shape.area} 格`;
   });
 }
 
 function updateSelectionUi() {
   const state = current();
+  const chain = state.chain || null;
   traySlots.forEach((slot, i) => {
-    const active = Boolean(state.pieces[i]) && selectedSlot === i && !locked;
+    const chainLocked = Boolean(chain && i !== chain.active);
+    const active = Boolean(state.pieces[i]) && selectedSlot === i && !locked && !chainLocked;
     slot.classList.toggle('is-selected', active);
     slot.querySelector('.piece')?.classList.toggle('is-selected', active);
   });
@@ -644,6 +662,10 @@ function defaultHint() {
     return `目标：${formatGoalProgress(state.goalParts())} · 剩余 ${state.remainingMoves} 步`;
   }
   if (state.gameOver) return '本局已结束 · 请在屏幕中间重新开始或打开菜单';
+  if (state.chain) {
+    if (selectedSlot !== null) return '连锁手牌 · 点棋盘放下并整块消除，解锁下一块';
+    return '连锁手牌 · 先消除当前木块，才能放下下一块';
+  }
   if (selectedSlot !== null) return '已选中木块，点棋盘放下 · 再点木块取消';
   return '拖动木块到棋盘 · 木块不能旋转';
 }
@@ -738,7 +760,7 @@ function deselect({ silent = false } = {}) {
 
 function selectSlot(index) {
   const state = current();
-  if (locked || !state.pieces[index]) return;
+  if (locked || !state.pieces[index] || (state.chain && index !== state.chain.active)) return;
   if (selectedSlot === index) {
     deselect();
     return;
@@ -763,7 +785,9 @@ function onSlotPointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const slot = e.currentTarget;
   const index = Number(slot.dataset.slot);
-  const pieceId = current().pieces[index];
+  const stateAtDown = current();
+  if (stateAtDown.chain && index !== stateAtDown.chain.active) return;
+  const pieceId = stateAtDown.pieces[index];
   if (!pieceId) return;
   const pieceEl = slot.querySelector('.piece');
   if (!pieceEl) return;
@@ -887,7 +911,14 @@ function updateDrag(clientX, clientY) {
   if (valid) {
     d.ghost.classList.remove('is-invalid');
     applyPreview(row, col, d.shape, assisted);
-    if (preview && preview.lines > 0) {
+    const chainActive = Boolean(current().chain);
+    if (chainActive) {
+      setHint(
+        preview && preview.lines > 0
+          ? '连锁中 · 松手必须把当前木块整块消除'
+          : '连锁中 · 这一步无法整块消除 · 换个位置',
+      );
+    } else if (preview && preview.lines > 0) {
       setHint(assisted ? `已对齐 · 松手消除 ${preview.lines} 条线` : `松手后消除 ${preview.lines} 条线`);
     } else if (assisted) {
       setHint('已帮你对齐最近可放位置 · 拖远取消');
@@ -1134,7 +1165,8 @@ function setInteractionLocked(flag) {
   dom.board.classList.toggle('is-locked', flag);
   const state = current();
   traySlots.forEach((slot, i) => {
-    slot.disabled = flag || !state.pieces[i];
+    const chainLocked = Boolean(state.chain && i !== state.chain.active);
+    slot.disabled = flag || !state.pieces[i] || chainLocked;
   });
 }
 
@@ -1226,6 +1258,17 @@ async function handlePlace(pieceIndex, row, col) {
   if (!pieceId) return false;
   const shape = SHAPE_BY_ID[pieceId];
   if (!canPlace(eng.board, shape, row, col)) return false;
+  const chainReason = typeof eng.chainBlockReason === 'function' ? eng.chainBlockReason(pieceIndex, row, col) : null;
+  if (chainReason) {
+    if (chainReason === 'must-clear') {
+      sound.play('invalid');
+      nopePiece(pieceIndex);
+      flashHint('连锁中 · 这一步必须把当前木块整块消除');
+    } else {
+      flashHint('连锁中 · 先消除上一块');
+    }
+    return false;
+  }
 
   const modeAtMove = activeMode;
   const mode = modeAtMove;

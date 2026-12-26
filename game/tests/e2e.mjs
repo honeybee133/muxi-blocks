@@ -1459,7 +1459,7 @@ async function testSweepAndRescue() {
 
   // --- 清风整理：死局盘面补牌前移走少量挡路木块，给出可消线的新手牌 ---
   // 该盘面在 v1.8 的 30 种形状下仍无任何可消线三连；放置 t-down 后第三块用完触发补牌，
-  // 清风整理移走 1 格并返回 l3-d / s-h / l4-c 三块可消线形状（确定性 rngState 夹具）。
+  // 清风整理移走 1 格并返回 z-h / l3-d / t-right 三块可消线形状（确定性 rngState 夹具）。
   save = saveWith({
     prefs: { muted: true, seenHowTo: true, tone: 'honey' },
     stats: { best: 1500, games: 1, maxCombo: 5, totalLines: 52, totalPieces: 116 },
@@ -1521,9 +1521,101 @@ async function testSweepAndRescue() {
     '触发清风整理时应至少移走 1 格木块',
   );
   assert.equal(s.classic.board.filter(Boolean).length, beforeFilled + 3, '放下 4 格并移走 1 格');
-  assert.deepEqual(s.classic.pieces, ['l3-d', 's-h', 'l4-c'], '清风整理后应发可消线的新形状手牌');
+  assert.deepEqual(s.classic.pieces, ['z-h', 'l3-d', 't-right'], '清风整理后应发可消线的新形状手牌');
   const tileCount = await page.locator('.cell .tile').count();
   assert.equal(tileCount, s.classic.board.filter(Boolean).length, '被清风整理移走的木块应从盘面 DOM 消失');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/* ========================================================================== */
+/* 7c. 连锁手牌：锁链、整块消除、逐块解锁、刷新恢复                              */
+/* ========================================================================== */
+async function testChainTray() {
+  const chainCells = [];
+  for (const r of [0, 2, 4]) for (let c = 0; c < 5; c += 1) chainCells.push([r, c]);
+  // 8 个不参与消线的余块，避免清风收尾把后续连锁目标行清掉
+  for (const r of [5, 6]) for (let c = 4; c < 8; c += 1) chainCells.push([r, c]);
+  const save = saveWith({
+    prefs: { muted: true, seenHowTo: true, tone: 'honey' },
+    stats: { best: 0, games: 0, maxCombo: 0, totalLines: 0, totalPieces: 0 },
+    classic: {
+      best: 0,
+      baseline: 0,
+      engine: engineWith({
+        board: boardOf(chainCells, 300),
+        pieces: ['h3', 'h3', 'h3'],
+        chain: { active: 0 },
+        trayNo: 3,
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        lines: 0,
+        piecesPlaced: 12,
+        moves: 12,
+        nextTileId: 400,
+        openingClaimed: true,
+      }),
+    },
+  });
+  const { context, page, errors } = await openPage(save);
+  let s = await snapshot(page);
+  assert.equal(s.classic.chain.active, 0, '夹具应以连锁第 1 块开始');
+  assert.doesNotMatch(await page.textContent('#mode-note'), /难度/, '不应显示难度档位提示');
+  assert.equal(await page.locator('.tray-slot.is-chain-active').count(), 1);
+  assert.equal(await page.locator('.tray-slot.is-chain-locked').count(), 2);
+  assert.equal(await page.locator('.tray-slot').nth(0).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), true, '连锁第 2 块应被锁住');
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true, '连锁第 3 块应被锁住');
+  assert.match(await page.locator('.tray-slot').nth(1).getAttribute('aria-label'), /连锁中/);
+
+  // 选中活动块，先点一个合法但不会消线的位置：应被拒绝、不扣手牌、不加分
+  let p = await centerOf(page, '.tray-slot', 0);
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(80);
+  p = await centerOf(page, '.cell', 8); // (1,0)，h3 落在第 1 行不会消线
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(120);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 0, '未整块消除的连锁落子不应加分');
+  assert.deepEqual(s.classic.pieces, ['h3', 'h3', 'h3'], '未整块消除时手牌原样退回');
+  assert.deepEqual(s.classic.chain, { active: 0 }, '连锁状态不应推进');
+  assert.match(await page.textContent('#hint-text'), /连锁中.*整块消除/);
+
+  // 点 (0,6) 让 h3 落在 (0,5)，补满第 0 行并整块消除
+  p = await centerOf(page, '.cell', 6);
+  await page.mouse.click(p.x, p.y);
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 13, '消 1 行：3 格基础分 + 10 连线奖励');
+  assert.deepEqual(s.classic.chain, { active: 1 });
+  assert.equal(s.classic.pieces[0], null);
+  assert.equal(await page.locator('.tray-slot.is-chain-active').count(), 1);
+  assert.equal(await page.locator('.tray-slot.is-chain-locked').count(), 1);
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true);
+
+  // 刷新页面：连锁进度与解锁状态应恢复
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(420);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 13);
+  assert.deepEqual(s.classic.chain, { active: 1 });
+  assert.equal(await page.locator('.tray-slot').nth(1).isDisabled(), false);
+  assert.equal(await page.locator('.tray-slot').nth(2).isDisabled(), true);
+
+  // 继续按顺序整块消除第 2、3 块
+  await tapPlace(page, 1, 22); // (2,6) -> h3 落在 (2,5)，补满第 2 行
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 36, '连击 2：3 + 10×2 = 23');
+  assert.deepEqual(s.classic.chain, { active: 2 });
+  await tapPlace(page, 2, 38); // (4,6) -> h3 落在 (4,5)，补满第 4 行
+  await waitUnlocked(page);
+  s = await snapshot(page);
+  assert.equal(s.classic.score, 69, '连击 3：3 + 10×3 = 33');
+  assert.equal(s.classic.pieces.filter(Boolean).length, 3, '三块连锁完成后应正常补牌');
+  assert.ok(s.classic.chain === null || s.classic.chain.active === 0, '补牌后旧连锁状态应清空或从新连锁第 1 块开始');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1867,6 +1959,7 @@ await test('触屏：按下 1.4 格抬起、半格吸附、无效回弹与点选
 await test('开局：首消清屏、开门红 +50、随机换色、阶段提示', testOpeningAndProgression);
 await test('消除：即时清空、1–4 线逐级增强与清屏计分换色', testInstantTieredClear);
 await test('清风：收尾清屏与整理发牌', testSweepAndRescue);
+await test('连锁手牌：锁链、整块消除、逐块解锁与刷新恢复', testChainTray);
 await test('响应式 / 离线单文件 / 零外部请求', testResponsiveAndOffline);
 await test('键盘与焦点：Esc、焦点陷阱、教学返回', testKeyboardAndSmallFlows);
 await test('闯关：选关、目标 HUD、通关、重试、下一关、返回经典与失败续玩', testLevelsMode);

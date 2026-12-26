@@ -35,7 +35,9 @@ function chooseMove(eng) {
   for (let idx = 0; idx < 3; idx += 1) {
     const id = eng.pieces[idx];
     if (!id) continue;
+    if (eng.isChainLocked(idx)) continue;
     for (const p of eng.allPlacements(id)) {
+      if (eng.chainBlockReason(idx, p.row, p.col)) continue;
       const copy = GameEngine.fromJSON(eng.toJSON());
       const res = copy.place(idx, p.row, p.col);
       if (!res) continue;
@@ -63,8 +65,8 @@ page.on('console', (m) => {
   if (m.type() === 'error') errors.push(`console: ${m.text()}`);
 });
 
-// 选取 134 步、含 2 次清屏（清风收尾）的种子，覆盖完整结算与 v1.8 更丰富形状手牌，验证完整可玩与结束流程
-const firstEngine = new GameEngine({ seed: 21 });
+// 新难度/连锁规则下选取 seed 31：158 步、1652 分，途中进入第 3 档并出现连锁手牌，最终正常结算
+const firstEngine = new GameEngine({ seed: 31 });
 const save = {
   version: 1,
   prefs: { muted: true, sfx: true, ambience: true, haptics: true, reduceMotion: false, tone: 'honey', seenHowTo: true },
