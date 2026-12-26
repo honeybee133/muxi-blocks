@@ -1,34 +1,28 @@
-木息方块 v1.8.0 Android APK 构建验证
-日期：2026-12-26T01:10:21+08:00
+木息方块 v1.9.0 Android APK 构建验证
+日期：2026-12-26
+构建：GitHub Actions workflow_dispatch/push
+运行：https://github.com/honeybee133/muxi-blocks/actions/runs/51969009359
+提交：bd33df6c8e0603f64b447313c7710cddc1db687e
+环境：ubuntu-26.04 runner / Temurin JDK 17 / Android SDK platform 34 / build-tools 34.0.0
 
 == 文件 ==
--rw-------. 1 root root 90471 Dec 26 01:09 release/muxi-blocks-v1.8.0.apk
-b579dd0df27186760e26758809cfc0c551511d58eb4b17a927d7af31c512fe48  release/muxi-blocks-v1.8.0.apk
+101295  release/muxi-blocks-v1.9.0.apk
+951f9747e3e0b262776d6614c715564de46f9d6d51bf4dd7e10819a647dd2e27  release/muxi-blocks-v1.9.0.apk
+223885  release/muxi-blocks-v1.9.0.html
+5fb0bb2b5bd761acd72cbc1a85ce8571b97825d46861f712639cfa2008dbba82  release/muxi-blocks-v1.9.0.html
 
 == aapt2 dump badging ==
-package: name='com.muxiblocks.game' versionCode='10800' versionName='1.8.0' platformBuildVersionName='14' platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'
-minSdkVersion:'26'
+package: name='com.muxiblocks.game' versionCode='10900' versionName='1.9.0' platformBuildVersionName='14' platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'
+sdkVersion:'26'
 targetSdkVersion:'34'
 uses-permission: name='android.permission.VIBRATE'
 application-label:'木息方块'
-application-icon-160:'res/BW.xml'
-application-icon-65534:'res/BW.xml'
-application: label='木息方块' icon='res/BW.xml'
 launchable-activity: name='com.muxiblocks.game.MainActivity'  label='' icon=''
-feature-group: label=''
-  uses-feature: name='android.hardware.faketouch'
-  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'
-  uses-feature: name='android.hardware.screen.portrait'
-  uses-implied-feature: name='android.hardware.screen.portrait' reason='one or more activities have specified a portrait orientation'
-main
-supports-screens: 'small' 'normal' 'large' 'xlarge'
-supports-any-density: 'true'
-locales: '--_--'
-densities: '160' '65534'
+uses-feature: name='android.hardware.faketouch'
+uses-feature: name='android.hardware.screen.portrait'
 
-== permissions ==
-package: com.muxiblocks.game
-uses-permission: name='android.permission.VIBRATE'
+== 权限 ==
+仅 android.permission.VIBRATE；没有 INTERNET、存储、定位等权限。
 
 == apksigner verify ==
 Verifies
@@ -39,45 +33,56 @@ Verified using v3.1 scheme (APK Signature Scheme v3.1): false
 Verified using v4 scheme (APK Signature Scheme v4): false
 Verified for SourceStamp: false
 Number of signers: 1
-Signer #1 certificate DN: CN=Muxi Blocks, OU=Game, O=Muxi, L=Local, ST=Local, C=CN
-Signer #1 certificate SHA-256 digest: 6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8
-Signer #1 certificate SHA-1 digest: 6694d22afe227ef08dcf95f7f289a3dce2b3dea0
-Signer #1 certificate MD5 digest: db6a231ce5387fb6d6d04416691d62fb
+Signer #1 certificate DN: CN=Muxi Blocks, OU=SideLoad, O=honeybee133, L=Local, ST=Local, C=CN
+Signer #1 certificate SHA-256 digest: 87aa31b98d288f27bbfa13f71df5d1127cf0f573a7859c635f9cd8e8a7b2064c
+Signer #1 certificate SHA-1 digest: 598f1989c11edfa4bda75fc989ba541be6fd54a8
+Signer #1 certificate MD5 digest: b6bc65ab31e2c746687bf03d56b1c5a2
 Signer #1 key algorithm: RSA
 Signer #1 key size (bits): 2048
-Signer #1 public key SHA-256 digest: 026849e1a654df1095a0e659abb6d13411abf87c867e54dc211593dc4e38e674
-Signer #1 public key SHA-1 digest: a98d839554df154327b2b1b7b688ba6df4815286
-Signer #1 public key MD5 digest: 36b3f4ad3f8b7272723fea96187c0b77
+Signer #1 public key SHA-256 digest: 3189e897ebdc11ef3b134950ad33e8ddf14070662d34be5243724cb8732f1eae
+Signer #1 public key SHA-1 digest: decfb2329e797f16d4e6a23d970c3248b2bfe2e9
+Signer #1 public key MD5 digest: 8852a8ad9e01bb36787b390db7ef7f22
 
-== 内嵌游戏与 dist 一致性 ==
-APK assets/index.html: 697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d  -
-game/dist/index.html: 697961fe6d9013f3af74bf89bc773eb8ffbd993f3bcf4d5c6f84450ec8fef33d  game/dist/index.html
+注意：该证书与 v1.8.0 的证书（SHA-256 6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8）不同，v1.9.0 不能直接覆盖 v1.8.0。
+
+== 内嵌游戏与发布网页 ==
+APK assets/index.html: 223885 字节
+SHA-256: 5fb0bb2b5bd761acd72cbc1a85ce8571b97825d46861f712639cfa2008dbba82
+release/muxi-blocks-v1.9.0.html 由 APK 内该资产直接提取，两者 SHA-256 完全一致。
+与 Windows 本机 game/dist/index.html（224260 字节，c679727723ac90f9ad873587af8a378b77917d88051f666aafa31ee74dc9ff9f）仅差 CRLF/LF 行尾；去掉全部 \r 后均为 223885 字节且内容完全一致。
+资产包含“没有空位了”观察窗文案，不含 tab-daily、每日标签。
 
 == APK 内容 ==
-Archive:  release/muxi-blocks-v1.8.0.apk
-  Length      Date    Time    Name
----------  ---------- -----   ----
-       56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
-       46  1981-01-01 01:01   META-INF/version-control-info.textproto
-     7104  1981-01-01 01:01   classes.dex
-   185877  1981-01-01 01:01   assets/index.html
-     2560  1981-01-01 01:01   AndroidManifest.xml
-      448  1981-01-01 01:01   res/0K.xml
-      448  1981-01-01 01:01   res/BW.xml
-     1564  1981-01-01 01:01   res/Qr.xml
-     1748  1981-01-01 01:01   resources.arsc
----------                     -------
-   199851                     9 files
+Archive:  app-release.apk
+  Length      Name
+---------     ----
+       56     META-INF/com/android/build/gradle/app-metadata.properties
+       46     META-INF/version-control-info.textproto
+     7104     classes.dex
+   223885     assets/index.html
+     2560     AndroidManifest.xml
+      448     res/0K.xml
+      448     res/BW.xml
+     1564     res/Qr.xml
+     1748     resources.arsc
+---------     ----
+   237859     9 files
 
-== 可选 zipalign 校验 ==
-Verifying alignment of release/muxi-blocks-v1.8.0.apk (4)...
+== zipalign -c -v 4 ==
       87 META-INF/com/android/build/gradle/app-metadata.properties (OK - compressed)
      208 META-INF/version-control-info.textproto (OK - compressed)
      297 classes.dex (OK - compressed)
     3902 assets/index.html (OK - compressed)
-   81812 AndroidManifest.xml (OK - compressed)
-   82777 res/0K.xml (OK - compressed)
-   83037 res/BW.xml (OK - compressed)
-   83297 res/Qr.xml (OK - compressed)
-   84004 resources.arsc (OK)
+   92637 AndroidManifest.xml (OK - compressed)
+   93603 res/0K.xml (OK - compressed)
+   93863 res/BW.xml (OK - compressed)
+   94123 res/Qr.xml (OK - compressed)
+   94828 resources.arsc (OK)
 Verification succesful
+
+== 发布校验和 release/SHA256SUMS.txt ==
+5fb0bb2b5bd761acd72cbc1a85ce8571b97825d46861f712639cfa2008dbba82  muxi-blocks-v1.9.0.html
+868854ae69a4eaa9f7de9918af0bb35eee38195d22d66d7d0e32982774661373  muxi-blocks-v1.9.0.zip
+951f9747e3e0b262776d6614c715564de46f9d6d51bf4dd7e10819a647dd2e27  muxi-blocks-v1.9.0.apk
+
+说明：以上为 GitHub Actions 构建与校验日志摘录；未在实体 Android 手机上执行安装与交互回归。
