@@ -23,6 +23,7 @@ import {
   difficultyTierForScore,
   sweepRuleForTier,
   chainTrayIsPlayable,
+  trayOrderProfile,
   STAGES,
   shapeUnlockFactor,
   stageIndexFor,
@@ -59,7 +60,6 @@ function engineWith({
   maxCombo = 0,
   mode = 'classic',
   openingClaimed = true,
-  chain = null,
   moves = 0,
   lastSweepAt = -999,
   piecesPlaced = 0,
@@ -72,7 +72,6 @@ function engineWith({
   snapshot.combo = combo;
   snapshot.maxCombo = maxCombo;
   snapshot.openingClaimed = openingClaimed;
-  snapshot.chain = chain;
   snapshot.moves = moves;
   snapshot.lastSweepAt = lastSweepAt;
   snapshot.piecesPlaced = piecesPlaced;
@@ -102,6 +101,21 @@ function chainBoard(rows = [0, 2, 4]) {
   const board = emptyBoard();
   for (const r of rows) {
     for (let c = 0; c < 5; c += 1) board[r * BOARD_SIZE + c] = 700 + r * 8 + c;
+  }
+  return board;
+}
+
+/** 紧凑自然连锁夹具：左上 3×3 空区 + 其余每行每列一个空位，无完整行列 */
+function naturalChainBoard() {
+  const board = emptyBoard();
+  let id = 100;
+  for (let r = 0; r < BOARD_SIZE; r += 1) {
+    for (let c = 0; c < BOARD_SIZE; c += 1) {
+      if (r < 3 && c < 3) continue;
+      if (r === c && r >= 3) continue;
+      board[r * BOARD_SIZE + c] = id;
+      id += 1;
+    }
   }
   return board;
 }
@@ -736,7 +750,7 @@ describe('分数自动难度与连锁手牌', () => {
       for (let i = 0; i < 250; i += 1) {
         const tray = g._generateTray();
         expect(tray).toHaveLength(3);
-        expect(g._pendingChain).toBe(false); // 空盘不存在可整块消除的连锁起点
+        expect(g.lastTrayKind).toBe('normal'); // 空盘不存在可整块消除的连锁起点
         for (const id of tray) {
           expect(activeIds.has(id), `tier=${tier} 不应生成 ${id}`).toBe(true);
           seen.add(id);
@@ -758,7 +772,7 @@ describe('分数自动难度与连锁手牌', () => {
         for (let round = 0; round < 5; round += 1) {
           const tray = g._generateTray();
           expect(tray).toHaveLength(3);
-          if (g._pendingChain) {
+          if (g.lastTrayKind === 'chain') {
             chainGenerated += 1;
             expect(chainTrayIsPlayable(g.board, tray), `tier=${tier} seed=${seed} 连锁序列应可整块消除`).toBe(true);
           }
@@ -838,60 +852,72 @@ describe('分数自动难度与连锁手牌', () => {
     expect(chainTrayIsPlayable(partialBoard, ['h3'])).toBe(true);
   });
 
-  it('连锁手牌只能按顺序放，必须整块消除，完成一块后推进并解锁下一块', () => {
-    const g = engineWith({
-      board: withResidual8(chainBoard()),
-      pieces: ['h3', 'h3', 'h3'],
-      chain: { active: 0 },
-      score: 900,
+  it('自然连锁发牌：顺序敏感度评估与真实死局夹具', () => {
+    const tightBoard = naturalChainBoard();
+    const profile = trayOrderProfile(tightBoard, ['h3', 'h4', 's-v']);
+    expect(profile).toEqual({
+      totalSlots: 3,
+      safeSlots: 1,
+      totalFirstMoves: 5,
+      completableFirstMoves: 3,
+      wrongDeadMoves: 2,
+      immediateDead: 2,
     });
-    expect(g.chain).toEqual({ active: 0 });
-    expect(g.isChainLocked(0)).toBe(false);
-    expect(g.isChainLocked(1)).toBe(true);
-    expect(g.chainBlockReason(1, 0, 5)).toBe('locked');
-    expect(g.place(1, 0, 5)).toBeNull();
-    const before = JSON.stringify(g.toJSON());
-    expect(g.chainBlockReason(0, 1, 0)).toBe('must-clear');
-    expect(g.place(0, 1, 0)).toBeNull(); // 合法落点但不消线，不消耗手牌、不改状态
-    expect(JSON.stringify(g.toJSON())).toBe(before);
+    const g = engineWith({ board: tightBoard, pieces: ['h3', 'h4', 's-v'], openingClaimed: true });
+    // 三块都没有锁：s-v 是错误选择，但可以正常放下，不返回 null、不弹出任何连锁拦截
+    const wrong = g.place(2, 0, 0);
+    expect(wrong).not.toBeNull();
+    expect(wrong.lines).toBe(0);
+    expect(wrong.scoreAfter).toBe(4);
+    expect(wrong.gameOver).toBe(true);
+    expect(g.gameOver).toBe(true);
+    expect(g.pieces).toEqual(['h3', 'h4', null]);
 
-    const r0 = g.place(0, 0, 5);
-    expect(r0).not.toBeNull();
+    // 正确选择 h3 补满一行后，空间打开，游戏继续
+    const good = engineWith({ board: tightBoard, pieces: ['h3', 'h4', 's-v'], openingClaimed: true });
+    const r0 = good.place(0, 0, 0);
     expect(r0.lines).toBe(1);
-    expect(r0.cleared).toHaveLength(8);
-    expect(r0.chainAfter).toEqual({ active: 1 });
-    expect(g.isChainLocked(1)).toBe(false);
-    expect(g.isChainLocked(2)).toBe(true);
+    expect(r0.scoreAfter).toBe(13);
+    expect(r0.gameOver).toBe(false);
+    expect(good.hasPlacement('h4')).toBe(true);
+    const r1 = good.place(1, 0, 2);
+    expect(r1).not.toBeNull();
+    expect(r1.gameOver).toBe(false);
+    expect(good.hasPlacement('s-v')).toBe(true);
 
-    const restored = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
-    expect(restored.chain).toEqual({ active: 1 });
-    expect(restored.isChainLocked(1)).toBe(false);
-    expect(restored.place(2, 2, 5)).toBeNull();
-    const r1 = restored.place(1, 2, 5);
-    expect(r1.lines).toBe(1);
-    expect(r1.chainAfter).toEqual({ active: 2 });
-    const r2 = restored.place(2, 4, 5);
-    expect(r2).not.toBeNull();
-    expect(r2.lines).toBe(1);
-    expect(r2.trayRefilled).toBe(true);
-    expect(r2.gameOver).toBe(false);
-    expect(restored.chain === null || restored.chain.active === 0).toBe(true);
-    expect(restored.pieces.filter(Boolean)).toHaveLength(3);
+    // 生成器在多候选盘面上会优先选择顺序更敏感的候选（immediateDead > 0）
+    const busyBoard = emptyBoard();
+    let tile = 100;
+    for (const r of [0, 2, 4]) {
+      for (let c = 0; c < 5; c += 1) busyBoard[r * BOARD_SIZE + c] = tile;
+      tile += 5;
+    }
+    for (const r of [1, 3, 5, 6, 7]) {
+      for (let c = 0; c < 8; c += 1) {
+        if ((1 * 13 + r * 7 + c * 5) % 11 < 4) {
+          busyBoard[r * BOARD_SIZE + c] = tile;
+          tile += 1;
+        }
+      }
+    }
+    const gen = new GameEngine({ seed: 1 });
+    gen.board = busyBoard;
+    const generated = gen._constructChainTray(boardMaskOf(busyBoard), gen.difficultyTier);
+    expect(generated).not.toBeNull();
+    expect(chainTrayIsPlayable(busyBoard, generated)).toBe(true);
+    expect(trayOrderProfile(busyBoard, generated).immediateDead).toBeGreaterThan(0);
   });
 
-  it('连锁推进后活动块已无整块消除落点时自动解锁，避免连锁造成死局', () => {
-    const board = emptyBoard();
-    for (let c = 0; c < 5; c += 1) board[c] = 700 + c;
-    const g = engineWith({ board, pieces: ['h3', 'h3', 'h3'], chain: { active: 0 } });
-    expect(g.chain).toEqual({ active: 0 });
-    const r0 = g.place(0, 0, 5);
-    expect(r0.lines).toBe(1);
-    expect(r0.chainAfter).toBeNull();
-    expect(g.isChainLocked(1)).toBe(false);
-    expect(g.isChainLocked(2)).toBe(false);
-    const r1 = g.place(1, 2, 0);
-    expect(r1).not.toBeNull(); // 自动解锁后可以正常放下非消除块
-    expect(r1.lines).toBe(0);
+  it('连锁状态不再持久化：三块自由落子，旧快照 chain 字段被忽略', () => {
+    const base = engineWith({ board: chainBoard(), pieces: ['h3', 'h3', 'h3'] });
+    const snapshot = base.toJSON();
+    expect(snapshot).not.toHaveProperty('chain');
+    const legacy = { ...snapshot, chain: { active: 1 } };
+    const loaded = GameEngine.fromJSON(legacy);
+    expect(loaded.lastTrayKind).toBe('normal');
+    expect(loaded.place(1, 1, 0)).not.toBeNull(); // 旧 active=1 不再限制只能放第 2 块
+    expect(loaded.pieces[0]).toBe('h3');
+    expect(loaded.pieces[1]).toBeNull();
   });
 
   it('跨档在加分后立即影响下一次补牌，结果携带前后档位；旧快照自动按分数进入档位', () => {
@@ -912,21 +938,18 @@ describe('分数自动难度与连锁手牌', () => {
     expect(res.difficultyTierAfter).toBe(1);
     expect(res.trayRefilled).toBe(true);
     expect(g.difficultyTier).toBe(1);
-    expect(res.chainAfter).toEqual(g.chain);
+    expect(['normal', 'chain']).toContain(res.trayKind);
+    expect(res.trayKind).toBe(g.lastTrayKind);
     expect(g.pieces.filter(Boolean)).toHaveLength(3);
     expect(trayIsPlayable(g.board, g.pieces, { requireClear: true, budget: 2000 })).toBe(true);
     const restored = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())));
     expect(restored.difficultyTier).toBe(1);
     expect(restored.score).toBe(1003);
 
-    const snap = g.toJSON();
-    delete snap.chain;
-    snap.score = 2500;
+    const snap = { ...g.toJSON(), score: 2500, chain: { active: 2 } };
     const old = GameEngine.fromJSON(snap);
-    expect(old.chain).toBeNull();
     expect(old.difficultyTier).toBe(3);
-    const broken = { ...g.toJSON(), chain: { active: 99 } };
-    expect(GameEngine.fromJSON(broken).chain).toBeNull();
+    expect(old).not.toHaveProperty('chain');
   });
 
   it('一步跨越多档时只落到最终档位', () => {
@@ -1272,11 +1295,7 @@ describe('随机性、公平性与持久化', () => {
         const moves = [];
         for (let idx = 0; idx < 3; idx += 1) {
           if (!g.pieces[idx]) continue;
-          if (g.isChainLocked(idx)) continue;
-          for (const p of g.allPlacements(g.pieces[idx])) {
-            if (g.chainBlockReason(idx, p.row, p.col)) continue;
-            moves.push({ idx, ...p });
-          }
+          for (const p of g.allPlacements(g.pieces[idx])) moves.push({ idx, ...p });
         }
         expect(moves.length).toBeGreaterThan(0);
         // 以固定模式选一步，保证测试可重复
