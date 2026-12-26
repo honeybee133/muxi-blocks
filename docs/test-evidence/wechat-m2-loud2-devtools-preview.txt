@@ -1,0 +1,26 @@
+木息方块 · M2 第二次响度上调（包 0.3.0）· 自动验证与官方预览证据
+==================================================================
+时间：2026-12-26 21:11–21:15（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+反馈：第一次上调（21:04，总增益 2.2275）后用户复测仍反馈“声音仍偏小”。
+修改：仅 minigame/src/platform/sound-engine.js 与其单测。
+  - SFX_MASTER_GAIN 1.65 → 3.20；SFX_BUS_GAIN 保持 1.55
+  - 总增益 2.2275 → 4.96；相对初版 .855 约 5.80 倍 / +15.3 dB；相对第一次上调 2.23 倍 / +7.0 dB
+  - 提示类单音沿用第 6 节峰值提升：callout .16 / ui .075 / select .09 / drop .30 / invalid .18 / refill .085
+  - 压缩器：threshold -12 dB / knee 6 / ratio 12 / attack 2ms / release 150ms；位置 sfxBus → compressor → master(3.20) → destination
+  - 无压缩器时直连；静音仍归零，恢复回 1.55
+
+自动验证：
+  - npm run check：通过；44/44 单测
+  - 响度测试断言：总增益 > 5.5 倍、相对第一次上调 > 2.1 倍、压缩器参数、提示类单音峰值下限、静音恢复、无压缩器路径
+  - Chromium wx 替身冒烟通过：音效解锁 / 落子事件 / 消线 FX 抓帧 @144ms / 终局 / 重开正常
+
+官方 CLI preview：
+  - 21:14:57 成功；TOTAL 212.8 KB / 217,889 Byte
+  - 新二维码：minigame/artifacts/m2-loud2-qr.jpg（会过期）
+  - 旧 m2-loudness-qr.jpg（21:04）与 m2-preview-qr.jpg（20:45）均已过时
+
+结论边界：
+  - 自动测试 / 替身冒烟 / 官方编译通过；第二次上调后的荣耀实际听感尚未回传，不宣称真机通过。
+  - 若此版仍偏小，应在 M2 设置中加音量 / 强提示档位并确认设备媒体音量，而不是无限增加数字增益。

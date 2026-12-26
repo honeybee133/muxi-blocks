@@ -1,0 +1,52 @@
+木息方块 · 微信小游戏 M0 · 官方开发者工具编译证据
+======================================================
+时间：2026-12-26 16:54–16:58（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260（官方安装包签名验证通过）
+账号：用户已扫码登录管理员微信；开发者工具服务端口 20071
+项目目录：F:\Working\Muxi Block\muxi-blocks\minigame\dist
+
+一、首次 preview：发现并复现微信工具语法兼容问题
+----------------------------------------------
+CLI 输出摘要（16:54:04）：
+  √ 使用 AppID: wxd2653e9dab0de5c5
+  × 上传中
+  invalid file: game.js, 530:34
+  SyntaxError: Unexpected token ?
+  this._newGame(options.seed ?? Date.now() >>> 0, options.mode ?? "classic");
+
+处理：
+  - esbuild target 由 es2020 改为 es2018，并 supported.bigint=true；
+  - 产物中 ?? / ?. / 逻辑赋值被降级，BigInt 字面量保留；
+  - verify-dist 新增新语法残留的阻断检查；
+  - build.mjs 改为清空 dist 内容而不是删除目录，避免工具占用导致 EBUSY。
+
+二、修复后自动复核
+----------------------------------------------
+npm run check: 通过
+  - 产物检查通过（game.js 语法解析、无业务网络调用、无 ?? / ?. / 逻辑赋值残留）
+  - 小游戏单测 19 项通过（19/19）
+node scripts/browser-smoke.mjs: 通过
+  - Chromium wx 替身，非微信运行时；详见 wechat-m0-browser-shim.json
+
+三、修复后官方 preview：成功（16:58:12 生成）
+----------------------------------------------
+命令：
+  cli.bat preview --project "...\minigame\dist" --port 20071 --lang zh \
+    --qr-format image --qr-output "...\artifacts\m0-preview-qr.png" \
+    --info-output "...\artifacts\m0-preview-info.json"
+输出：
+  √ IDE 已启动，HTTP 服务地址 http://127.0.0.1:20071
+  √ 使用 AppID: wxd2653e9dab0de5c5
+  √ preview
+  TOTAL 163.4 KB / 167,347 Byte
+
+产物：
+  - m0-preview-info.json 写入 minigame/artifacts/；
+  - CLI 生成的 m0-preview-qr.png 实际字节头 FF D8 FF（JPEG），已复制为 m0-preview-qr.jpg；
+  - 本文件只证明官方工具编译和预览打包成功，不代表荣耀真机运行 / 听感 / 触感 / 转发已通过。
+
+四、19:38 重新生成开发预览（旧二维码已过时效）
+----------------------------------------------
+  - 官方 CLI preview 再次成功，AppID wxd2653e9dab0de5c5，预览包仍为 163.4 KB / 167,347 字节；
+  - 新二维码写入 minigame/artifacts/m0-preview-qr.jpg（19:38:39）；
+  - 该二维码仅用于开发预览，会过期，不是已发布小游戏的公开链接；当前未上传提审 / 发布。

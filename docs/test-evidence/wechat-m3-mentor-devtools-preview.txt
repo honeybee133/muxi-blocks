@@ -1,0 +1,14 @@
+木息方块 · M3 收尾（包 0.6.0：首次教学 / 五种木色 / 说明）验证证据
+时间：2026-12-26 23:16–23:27（Asia/Shanghai）
+环境：Windows + 微信开发者工具 Stable（CLI preview 端口 20071）；AppID wxd2653e9dab0de5c5
+
+- npm run check：41/41 通过
+- Chromium wx 替身完整冒烟：通过（parityDriftAllowedForAudioRun=false）
+  - 首次进入 overlay=howto page=0 first=true seen=false；下一页→page1→page2；上一步→page1；完成 seen=true 写档；顶部说明可重开
+  - 设置→玩法说明 → returnTo=settings，关闭回设置
+  - 木色点击循环 amber,cherry,plum,moss,honey；每次 pref 与 localStorage 同步；紫檀设置截图 / 青苔棋盘截图
+  - 320×568 新存档：引导面板 fits=true，完成关闭回棋盘
+  - 经典 / 关卡 1-1 通关→1-2 续玩→失败重试 / 设置四项 / FX / 音频断言继续通过，页面异常 0
+- 截图：docs/screenshots/minigame-m3-mentor/（6 张，Chromium）
+- 官方 preview：261.3 KB / 267,585 Byte，23:26:47；新二维码 minigame/artifacts/m3-mentor-qr.jpg
+- 未真机复测；此前所有二维码过时

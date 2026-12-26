@@ -1,0 +1,14 @@
+木息方块 · M4 自动硬化第一轮（包 0.7.0）验证证据
+时间：2026-12-26 23:37–23:45（Asia/Shanghai）
+环境：Windows + 微信开发者工具 Stable（CLI preview 端口 20071）；AppID wxd2653e9dab0de5c5
+
+- npm run check：42/42 通过（新增 runtime memory/lifecycle 测试）
+- Chromium wx 替身完整冒烟（开发构建，parityDriftAllowedForAudioRun=false）：通过
+  - 首启三页引导 / seenHowTo / 经典 / 设置 / 五木色 / 闯关 1-1→1-2→失败重试 / 设置重开全部回归通过
+  - 内存告警：backdrop 释放、mode=fallback、warning=1、releases=1、棋局 moves=2/score=6 保留、renderErrors=0；resize 重建 backdrop=ok 且棋局一致
+  - 12 关共享参考解逐关通过真实控制器：全部 won / par 步 / 3 星；records 12 项 36 星；选关截图 m4-all-levels.png
+  - 损坏 classic.engine + levels.current 后刷新：回经典 0 手、overlay=null、best 777 保留、12 关三星与 seenHowTo 保留、无异常
+  - 页面异常与 console.error 0
+- npm run verify:prod：通过；minified game.js 135.3KB；verify-prod 确认无 __MUXI_M0__ / __MUXI_DEV__，dist 共 6 文件约 172.4KB
+- 官方 preview（生产包）：139.8KB / 143,159 Byte，23:44:57；新二维码 minigame/artifacts/m4-hardening-qr.jpg
+- 未真机验证：性能 / 内存 / FPS、Android+iOS 真机、安全区、真实中断、资质提审均待完成；不声称可发布

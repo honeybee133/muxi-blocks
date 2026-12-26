@@ -1,0 +1,60 @@
+{
+  "note": "Chromium wx 替身冒烟，不等于微信真机验证",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "viewport": "393x871 + 320x568",
+  "initial": {
+    "parityOk": true,
+    "levels": 12,
+    "offscreenMode": "ok"
+  },
+  "drag": {
+    "target": {
+      "row": 0,
+      "col": 0
+    },
+    "preview": {
+      "row": 0,
+      "col": 0,
+      "lines": 0,
+      "cells": 4
+    }
+  },
+  "invalidDrag": {
+    "hint": "这里放不下 · 松手退回"
+  },
+  "afterReload": {
+    "moves": 2,
+    "score": 8
+  },
+  "lifecycle": {
+    "life": {
+      "hide": 1,
+      "show": 1
+    },
+    "interruptions": {
+      "begin": 1,
+      "end": 1
+    },
+    "audioStateAfterInterrupt": "running"
+  },
+  "gameOver": {
+    "steps": 14,
+    "score": 141,
+    "overlay": {
+      "score": 141,
+      "newBest": true,
+      "prevBest": 0,
+      "best": 141
+    }
+  },
+  "small": {
+    "width": 320,
+    "height": 568,
+    "boardW": 234,
+    "trayBottom": 468,
+    "hintBottom": 500,
+    "navBottom": 546,
+    "offscreen": "ok",
+    "parityOk": true
+  }
+}

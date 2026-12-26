@@ -1,0 +1,14 @@
+木息方块 · 微信小游戏 0.8.0 同步 App/APK v1.9.0 验证证据
+时间：2026-12-27 00:10–00:29（Asia/Shanghai）
+远程基线：origin/main 42e386e（PR #4 发布 v1.9.0，APK versionName 1.9.0 / versionCode 10900）
+分支：feat/wechat-minigame-v1.9-sync
+
+- npm run check：45/45 通过（新增 ending-timing 3 项，直接引用共享 ending-rules 常量 / endingKindFor）
+- Chromium wx 替身完整冒烟（开发包，无 drift 放行）：通过
+  - v1.9.0 慢结束：经典无空间进入 grace，观察窗中段不暗不弹；真实鼠标按住剩余木块 1.7s 仍 grace；松手立即 fade，fadeMs=3000，中段 progress≈0.31 且无 overlay；实测松手到结算 2957ms；结算正常出现
+  - 首次三页教学 / seenHowTo / 设置 / 五木色 / 关卡 1-1→1-2→失败重试 / 设置重开 / 12 关逐关三星 36 星 / 损坏引擎+current 刷新恢复 / 内存告警释放并重建，全部继续通过
+  - 页面未捕获异常、console.error 0
+- npm run verify:prod：通过；minified game.js 139.8KB，总 dist 约 176.9KB；无调试全局
+- 官方 preview（生产包）：144.3KB / 147,734 Byte，00:28:38；新二维码 minigame/artifacts/v190-sync-qr.jpg
+- 截图：docs/screenshots/minigame-v190-sync/v190-no-space-fade.png（渐暗中段）；同为 Chromium 非真机
+- 未真机复测 0.8.0；不声称可发布

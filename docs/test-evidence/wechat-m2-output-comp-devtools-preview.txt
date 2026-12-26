@@ -1,0 +1,39 @@
+木息方块 · M2 微信端独立输出补偿（包 0.3.2）· 自动验证与官方预览证据
+========================================================================
+时间：2026-12-26 21:51–21:58（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+用户真机复测 0.3.1（共享 App SoundEngine，含自然声景）后反馈：仍觉得比 APK 小。
+结论：共享合成已同源，剩余差异属于 wx.createWebAudioContext 输出幅度 / 路由；不能改 App 配方。
+
+本次修改（仅 minigame/src/platform/sound-engine.js 适配输出级 + 测试 / 文档）：
+  - 共享 App SoundEngine 的 _buildBuses() 保持 master .95 / sfxBus .9→1 / musicBus .9 与全部合成事件
+  - compensation:true（生产默认）：super._buildBuses() 后 master.disconnect() → master.gain = .95×8 = 7.6
+      → createDynamicsCompressor(threshold -3 dB, knee 6, ratio 20:1, attack 1ms, release 120ms) → destination
+  - 低于约 .71 峰值的单音保持线性（callout 约 .646、ui 约 .266）；drop 1.67 与叠加段被快速限幅到约 .75–.9
+  - 不修改任何源音量 / 包络 / 音色；共享对象无 compressor 属性
+  - 无 createDynamicsCompressor / 构造失败：不重复连接，mode=direct，master=.95×4=3.8（保守回退）
+  - compensation:false 仅供 parity 测试 / 诊断，无输出补偿节点；App runtime 默认 true
+  - 不改 setInnerAudioOption（官方文档注明不兼容 wx.createWebAudioContext）
+
+自动验证：
+  - npm run check：通过；46/46 单测（45 + 平台输出级 / 降级 1）
+  - 新增测试断言：共享层 master .95 / 无平台限幅器 / 原型继承 App；生产层 master 7.6 / 限幅器参数 / master→limiter→destination 无直连 / sfx(1)、music(.9) 总线仍接共享 master；
+    无压缩器与抛错回退直连 master 3.8、无重复 destination
+  - 原有 App↔小游戏核心音效 17 组与自然声景 tick / prefs / 生命周期 parity 仍全通过（compensation:false 比较共享层）
+  - Chromium wx 替身冒烟通过：
+      coreSound unlocked=true, lastSfx=drop, oscillators=6, ambience=true, musicBus=.9, wind=true, ambientTimer=true, compressor=false,
+      platformMode=limiter, platformLimiter=true, platformGain=7.6, masterGain=7.6
+      lifecycle appAudio state=running, paused=false, timer=true
+      拖放 / 点选 / 非法 / 续玩 / FX 抓帧 @154ms / 终局 / 重开正常
+  报告：wechat-m2-output-comp-browser-shim.json / .txt
+
+官方 CLI preview：
+  21:58:16 成功；TOTAL 221.7 KB / 227,046 Byte
+  新二维码：minigame/artifacts/m2-output-comp-qr.jpg（会过期）
+  0.3.1 的 m2-app-audio-qr 等旧码均已过时
+
+结论边界：
+  - 自动测试 / 替身冒烟 / 官方编译通过；0.3.2 平台补偿后的荣耀真机听感尚未回测，不宣称真机已解决。
+  - 预期整体比 0.3.1 更响且源音色同源；密集消屏段会因平台限幅比 APK 更紧。
+  - 若仍不足，下一轮应检查 wx 输出路由 / 设置音量档位；若过响或破音，回报具体音效后再调平台 drive / limiter。

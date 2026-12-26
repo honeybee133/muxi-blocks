@@ -1,0 +1,25 @@
+{
+  "classic": {
+    "seed": 20261226,
+    "mode": "classic",
+    "initialDifficulty": 0.536,
+    "initialPieces": [
+      "rect23",
+      "l3-b",
+      "l3-c"
+    ],
+    "initialDigest": 961651427,
+    "steps": 86,
+    "score": 971,
+    "lines": 37,
+    "maxCombo": 3,
+    "refills": 28,
+    "rescues": 0,
+    "sweeps": 1,
+    "allClears": 1,
+    "gameOver": true,
+    "restoredMatches": true,
+    "finalDigest": 2604450278,
+    "elapsedMs": 0
+  }
+}

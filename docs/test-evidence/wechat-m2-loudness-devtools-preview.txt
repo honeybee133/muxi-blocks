@@ -1,0 +1,25 @@
+木息方块 · M2 响度修复（包 0.3.0）· 自动验证与官方预览证据
+================================================================
+时间：2026-12-26 21:00–21:04（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+反馈：用户实测提示声音太小，其他操作正常。
+修改：仅 minigame/src/platform/sound-engine.js 与其单测。
+  - master 0.95 → 1.65；sfxBus 0.90 → 1.35；总增益 0.855 → 2.2275（约 +8.3 dB / 2.61 倍）
+  - callout 0.085 → 0.16；ui 0.035 → 0.075；select 0.045 → 0.09；invalid 0.11 → 0.18；drop 0.22 → 0.30；refill 0.05 → 0.085；pick 木击同步提高
+  - 支持 createDynamicsCompressor 时 sfxBus → compressor → master → destination 软限幅；否则直连 master
+  - 静音仍归零；恢复回到 1.35
+
+自动验证：
+  - npm run check：通过；44 项单测全过（原 43 + 响度标定 1）
+  - 音效单测：总增益 > 2.5 倍；提示类单音峰值下限全部满足；压缩器 / 无压缩器路径；静音恢复；越界 / 节点失败容错
+  - node scripts/browser-smoke.mjs：通过；unlocked=true；drop 触发；FX 抓帧、结算、重开、非法拖放正常
+
+官方 CLI preview：
+  - 21:04:13 成功；TOTAL 212.2 KB / 217,284 Byte
+  - 新二维码：minigame/artifacts/m2-loudness-qr.jpg（会过期）
+  - 旧 m2-preview-qr.jpg 为 20:45 响度修复前版本
+
+结论边界：
+  - 自动测试 / 替身冒烟 / 官方编译通过；修复后的实际荣耀外放响度尚未回传实测；
+  - 不把“提示声小”的修复写成真机已验证；等待用户扫新码听感反馈。

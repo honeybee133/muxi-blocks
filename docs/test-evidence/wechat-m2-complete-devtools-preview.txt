@@ -1,0 +1,32 @@
+木息方块 · M2 经典闭环收尾（包 0.4.0）· 自动验证与官方预览证据
+========================================================================
+时间：2026-12-26 22:25–22:49（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+共享模型同步：
+  - 并行任务更新 game core/store：每日模式下线，current save = prefs/stats/classic/levels/activeMode
+  - GameSession 对齐为 classic 单模式并保留 levels；parity 仅 classic，刷新 fixture：86手/971分/37线/收尾1/结束true
+  - 小游戏不提供假的每日规则 / UI；旧 daily 存档清洗丢弃
+
+本次 UI（minigame/src/game/app.js, layout.js, render/screens.js, 测试/冒烟）：
+  - 顶部设置按钮 + 设置面板四项：音效 / 自然声景 / 触感反馈 / 减少动态效果
+  - 开关即时写 save.prefs + persist，更新共享 SoundEngine prefs / FX reduced / 触感门槛
+  - 重新开始二次确认（再想想 / 重新开始）；结算 → 设置 → 返回结算；确认才新局
+  - 结算面板：分数/纪录/模式/消除线数/最高连击/落子手数，设置+再走一局
+  - 页签：玩法 / 探针；经典进度续玩；音频基线 0.3.3 未改（共享 SoundEngine + tanh8 WaveShaper）
+
+验证：
+  - npm run check：通过；41/41 Node 单测（会话测试按 classic-only store 重写：session7 + sound7 + fx8 + layout6 + runtime6 + input4 + parity3 = 41）
+  - Chromium wx 替身冒烟（无 drift 开关，全部执行）：通过；规则对拍 true，12 关参考 12/12，拖放/点选/非法/刷新续玩/消线 FX/终局/重开正常，页面异常0
+  - M2 UI 冒烟：四项开关关→开，pref/存档/音频/减少动态即时对应；设置→重开→取消回设置→确认→新局 0手0分；overlay 关闭
+  - 截图：docs/screenshots/minigame-m2-complete/（主界面、设置、重开确认、结算、拖放、非法、探针、320x568）
+  - 报告：wechat-m2-complete-browser-shim.json/.txt
+
+官方 preview：
+  - 22:48:47 成功；TOTAL 226.3 KB / 231,771 Byte
+  - 新二维码：minigame/artifacts/m2-complete-qr.jpg（会过期）
+  - 0.3.3 及更早二维码均已过时
+
+结论边界：
+  - 0.4.0 尚未真机复测；M0 真机结论只覆盖 M0，音频 0.3.3 已获用户接受但未获得新真机测量
+  - 每日模式已随共享核心下线，未实现每日 UI；闯关 UI / 教学 / 五木色 / 分享为后续 M3

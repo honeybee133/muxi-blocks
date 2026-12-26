@@ -1,0 +1,43 @@
+木息方块 · M2 音频与 App 同源对齐（包 0.3.1）· 审计 / 自动验证 / 官方预览证据
+================================================================================
+时间：2026-12-26 21:31–21:48（Asia/Shanghai）
+环境：Windows / 微信开发者工具 Stable v2.01.2510260；端口 20071；AppID wxd2653e9dab0de5c5
+
+一、参考 APK 审计
+  APK: release/muxi-blocks-v1.8.0.apk（90,471 字节）
+    SHA-256 B579DD0DF27186760E26758809CFC0C551511D58EB4B17A927D7AF31C512FE48
+  提取 assets/index.html（185,877 字节）
+    SHA-256 697961FE6D9013F3AF74BF89BC773EB8FFBD993F3BCF4D5C6F84450EC8FEF33D
+    内嵌 SoundEngine：master .95 / sfxBus .9 / musicBus .9；prefs ambience:!0；windGain / _ambientTick / StereoPanner；callout 主音 .085；无压缩器
+  Android MainActivity：纯 WebView 加载本地 index.html，无原生音频增益 / 路由代码
+
+二、此前差异根因
+  mini 曾手写独立精简合成副本，并逐步修改：总增益 .95×.9 → 1.65×1.35 → 3.20×1.55，新增压缩器，单独提高逐音效音量；删除 musicBus / 风声 / 自然音符 / 声像。声音自然与 APK 不同。
+
+三、本次实现
+  minigame/src/platform/sound-engine.js 改为直接 import 并 extends ../../../game/src/ui/audio.js 的 SoundEngine
+  只适配 wx.createWebAudioContext / prepare / unlock / ambient timer / suspend / resume / guards
+  所有合成配方、音量、总线、包络、风声与自然声景由 App 同一源文件生成；无自定义增益 / 压缩器
+  app.js setPrefs 透传 save.prefs.ambience（默认 true）
+  版本 0.3.1；无规则 / 视觉 / 存档变更
+
+四、自动验证
+  npm run check：通过；45/45 单测
+  App ↔ mini parity 测试（同假 AudioContext + 同随机序列，比较完整节点 / 连接 / 参数事件日志）：
+    - 17 组核心事件（9 类、clear 1/2/3/4 线 + allClear、callout opening/big/mid/combo/small）完全一致
+    - 自然声景 tick 与声像完全一致；ambience:false / 仅关音效 / 静音语义一致；无 StereoPanner 降级一致
+    - 只保留 wx 生命周期适配测试（prepare / unlock / suspend / resume / 不支持 / 创建失败）
+  Chromium wx 替身冒烟：通过
+    coreSound { unlocked:true, lastSfx:"drop", oscillators:6, ambience:true, musicBus:0.9, wind:true, ambientTimer:true, compressor:false }
+    lifecycle appAudio { state:"running", paused:false, timer:true }
+    拖放 / 点选 / 非法 / 续玩 / FX 抓帧 @142ms / 终局 / 重开正常
+  报告：wechat-m2-app-audio-browser-shim.json / .txt
+
+五、官方 CLI preview
+  21:47:16 preview 成功；TOTAL 219.8 KB / 225,084 Byte
+  新二维码：minigame/artifacts/m2-app-audio-qr.jpg（会过期）
+  旧 m2-rollback-qr 等同源前版本作废
+
+六、结论边界
+  自动 parity 证明小游戏合成事件序列与 App 相同；尚未在荣耀真机听测本版。
+  wx.createWebAudioContext 与 WebView AudioContext 的底层输出仍可能有平台差异；若同源后音量仍与 APK 不同，应做独立输出路由验证 / 平台输出补偿，而不是再改音效配方。
