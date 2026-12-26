@@ -15,7 +15,6 @@ import {
   trayIsPlayable,
   fullRowsAndCols,
   lineBonusFor,
-  dailySeedFor,
   OPENING_BONUS,
   SWEEP_CLEAR_MAX,
   SWEEP_COOLDOWN_MOVES,
@@ -666,75 +665,56 @@ describe('开局奖励与渐进难度', () => {
 });
 
 describe('分数自动难度与连锁手牌', () => {
-  it('6 个分数阈值、连锁概率递增且各档清风收尾规则正确', () => {
-    expect(DIFFICULTY_TIERS.map((t) => t.at)).toEqual([0, 1000, 1600, 2200, 2800, 3600]);
+  it('8 个分数档位只区分连锁尝试概率，等距升到最高 85%', () => {
+    expect(DIFFICULTY_TIERS.map((t) => t.at)).toEqual([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000]);
     const cases = [
       [-1, 0],
       [0, 0],
       [999, 0],
       [1000, 1],
-      [1599, 1],
-      [1600, 2],
-      [2199, 2],
-      [2200, 3],
-      [2799, 3],
-      [2800, 4],
-      [3599, 4],
-      [3600, 5],
-      [99999, 5],
+      [1999, 1],
+      [2000, 2],
+      [2999, 2],
+      [3000, 3],
+      [3999, 3],
+      [4000, 4],
+      [4999, 4],
+      [5000, 5],
+      [5999, 5],
+      [6000, 6],
+      [6999, 6],
+      [7000, 7],
+      [99999, 7],
     ];
     for (const [score, tier] of cases) {
       expect(difficultyTierForScore(score), `score=${score}`).toBe(tier);
     }
     expect(difficultyTierForScore(NaN)).toBe(0);
     expect(difficultyTierForScore('bad')).toBe(0);
-    expect(DIFFICULTY_TIERS.map((t) => t.chainChance)).toEqual([0.08, 0.12, 0.17, 0.23, 0.3, 0.4]);
+    expect(DIFFICULTY_TIERS.map((t) => t.chainChance)).toEqual([0.08, 0.19, 0.3, 0.41, 0.52, 0.63, 0.74, 0.85]);
+    expect(DIFFICULTY_TIERS.at(-1).chainChance).toBe(0.85);
     for (let i = 0; i < DIFFICULTY_TIERS.length; i += 1) {
       expect(DIFFICULTY_TIERS[i].chainChance).toBeGreaterThan(0);
       if (i > 0) expect(DIFFICULTY_TIERS[i].chainChance).toBeGreaterThan(DIFFICULTY_TIERS[i - 1].chainChance);
     }
-    expect([0, 1, 2, 3, 4, 5].map((tier) => sweepRuleForTier(tier))).toEqual([
-      { max: 7, cooldown: 9 },
-      { max: 6, cooldown: 10 },
-      { max: 5, cooldown: 11 },
-      { max: 4, cooldown: 12 },
-      { max: 3, cooldown: 13 },
-      { max: 3, cooldown: 14 },
-    ]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((tier) => sweepRuleForTier(tier))).toEqual(
+      Array.from({ length: 8 }, () => ({ max: 7, cooldown: 9 })),
+    );
     expect(sweepRuleForTier(-3)).toEqual({ max: 7, cooldown: 9 });
-    expect(sweepRuleForTier(99)).toEqual({ max: 3, cooldown: 14 });
+    expect(sweepRuleForTier(99)).toEqual({ max: 7, cooldown: 9 });
   });
 
-  it('档位越高简单形权重占比越低、刁钻形与大块占比越高，且所有形状权重都 >0', () => {
+  it('形状权重不随分数档位改变，所有档位仍保留全部 30 种形状且权重都 >0', () => {
     const g = engineWith({ board: emptyBoard(), pieces: ['h3', 'h3', 'h3'] });
     g.piecesPlaced = 30;
-    const easyIds = new Set(['h3', 'v3', 'h4', 'v4', 'sq2']);
-    const awkwardIds = new Set([
-      'l4-a', 'l4-b', 'l4-c', 'l4-d', 'l4-e', 'l4-f', 'l4-g', 'l4-h',
-      't-up', 't-down', 't-left', 't-right', 's-h', 'z-h', 's-v', 'z-v',
-    ]);
-    const shares = [];
+    const baseline = g._shapeWeights(0, 30);
     for (let tier = 0; tier < DIFFICULTY_TIERS.length; tier += 1) {
       g.score = DIFFICULTY_TIERS[tier].at;
       expect(g.difficultyTier).toBe(tier);
       const weights = g._shapeWeights(0, 30);
       expect(weights).toHaveLength(SHAPES.length);
       expect(weights.every((w) => w > 0)).toBe(true);
-      const total = weights.reduce((a, b) => a + b, 0);
-      let easy = 0;
-      let awkward = 0;
-      let large = 0;
-      SHAPES.forEach((s, i) => {
-        if (easyIds.has(s.id)) easy += weights[i];
-        else if (awkwardIds.has(s.id)) awkward += weights[i];
-        else if (s.area >= 5) large += weights[i];
-      });
-      shares.push({ easy: easy / total, awkward: awkward / total, large: large / total });
-    }
-    for (let i = 1; i < shares.length; i += 1) {
-      expect(shares[i].easy).toBeLessThan(shares[i - 1].easy);
-      expect(shares[i].awkward).toBeGreaterThan(shares[i - 1].awkward);
-      expect(shares[i].large).toBeGreaterThan(shares[i - 1].large);
+      expect(weights).toEqual(baseline);
     }
   });
 
@@ -760,7 +740,7 @@ describe('分数自动难度与连锁手牌', () => {
     }
   });
 
-  it('六个档位下的普通补牌都保持可消线，连锁补牌满足整块消除顺序', () => {
+  it('八个档位下的普通补牌都保持可消线，连锁补牌满足整块消除顺序', () => {
     const board = withResidual8(chainBoard());
     let chainGenerated = 0;
     for (let tier = 0; tier < DIFFICULTY_TIERS.length; tier += 1) {
@@ -786,7 +766,7 @@ describe('分数自动难度与连锁手牌', () => {
     expect(chainGenerated).toBeGreaterThan(0);
   });
 
-  it('高档位清风收尾收紧：5 格余块不再自动清屏，3 格余块按新冷却判定', () => {
+  it('清风收尾不随分数档位收紧：高低档使用相同的余块上限与冷却', () => {
     const board5 = boardFromRows([
       '..######',
       '........',
@@ -802,13 +782,13 @@ describe('分数自动难度与连锁手牌', () => {
     expect(lowRes.lines).toBe(1);
     expect(lowRes.swept).toBe(5);
     expect(lowRes.allClear).toBe(true);
-    const high = engineWith({ board: board5, pieces: ['h2', 'dot', 'dot'], score: 3000 });
+    const high = engineWith({ board: board5, pieces: ['h2', 'dot', 'dot'], score: 7000 });
     const highRes = high.place(0, 0, 0);
     expect(highRes.lines).toBe(1);
-    expect(highRes.swept).toBe(0);
-    expect(highRes.allClear).toBe(false);
-    expect(highRes.difficultyTierBefore).toBe(4);
-    expect(high.board.filter(Boolean)).toHaveLength(5);
+    expect(highRes.swept).toBe(5);
+    expect(highRes.allClear).toBe(true);
+    expect(highRes.difficultyTierBefore).toBe(7);
+    expect(high.board.filter(Boolean)).toHaveLength(0);
 
     const board3 = boardFromRows([
       '..######',
@@ -823,20 +803,20 @@ describe('分数自动难度与连锁手牌', () => {
     const notYet = engineWith({
       board: board3,
       pieces: ['h2', 'dot', 'dot'],
-      score: 3000,
-      moves: 11,
+      score: 7000,
+      moves: 7,
       lastSweepAt: 0,
     });
-    expect(notYet.place(0, 0, 0).swept).toBe(0); // 12 步 < 档位冷却 13
+    expect(notYet.place(0, 0, 0).swept).toBe(0); // 第 8 步 < 冷却 9
     const due = engineWith({
       board: board3,
       pieces: ['h2', 'dot', 'dot'],
-      score: 3000,
-      moves: 12,
+      score: 7000,
+      moves: 8,
       lastSweepAt: 0,
     });
     const dueRes = due.place(0, 0, 0);
-    expect(dueRes.swept).toBe(3); // 13 步满足冷却
+    expect(dueRes.swept).toBe(3); // 第 9 步满足冷却
     expect(dueRes.allClear).toBe(true);
   });
 
@@ -948,7 +928,7 @@ describe('分数自动难度与连锁手牌', () => {
 
     const snap = { ...g.toJSON(), score: 2500, chain: { active: 2 } };
     const old = GameEngine.fromJSON(snap);
-    expect(old.difficultyTier).toBe(3);
+    expect(old.difficultyTier).toBe(2);
     expect(old).not.toHaveProperty('chain');
   });
 
@@ -1225,12 +1205,6 @@ describe('随机性、公平性与持久化', () => {
       expect(a.toJSON()).toEqual(b.toJSON());
       break;
     }
-  });
-
-  it('每日种子由日期稳定决定且不同日期不同', () => {
-    expect(dailySeedFor('2026-12-24')).toBe(dailySeedFor('2026-12-24'));
-    expect(dailySeedFor('2026-12-24')).not.toBe(dailySeedFor('2026-12-25'));
-    expect(Number.isInteger(dailySeedFor('2026-01-01'))).toBe(true);
   });
 
   it('toJSON 往返后状态完全一致，并能继续做出同样的走法', () => {

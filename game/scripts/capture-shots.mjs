@@ -66,7 +66,6 @@ function saveWith(over = {}) {
     prefs: { muted: true, sfx: true, ambience: true, haptics: true, reduceMotion: false, tone: 'honey', seenHowTo: true, ...(over.prefs || {}) },
     stats: { best: 3562, games: 12, maxCombo: 9, totalLines: 64, totalPieces: 150, ...(over.stats || {}) },
     classic: { best: 3562, baseline: 3562, engine: null, ...(over.classic || {}) },
-    daily: { date: '', best: 0, baseline: 0, engine: null, ...(over.daily || {}) },
     activeMode: over.activeMode || 'classic',
   };
 }

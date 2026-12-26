@@ -8,8 +8,9 @@
  *   - 填满任意整行或整列即消除，同时消 n 条线的奖励为 10·n(n+1)/2；
  *   - 连续每一步都消线时，连击 +1，消线奖励乘以当前连击数；某一步未消线则连击归零；
  *   - 开局棋盘带随机预置方块场景，初始手牌按权重随机抽取；首次消线额外 +50；
- *   - 每局有一个随机开局系数；另按当前分数自动进入 6 档难度（0/1000/1600/2200/2800/3600）：
- *     形状权重、清线目标与清风收尾随档位收紧，档位只影响后台规则、不向玩家提示；
+ *   - 每局有一个随机开局系数；另按当前分数自动进入 8 档难度（每 1000 分一档）：
+ *     档位只决定补牌时尝试构造“自然连锁手牌”的概率（8% 逐档升到 85%），
+ *     不因分数另改形状权重、目标线或清风收尾，档位不向玩家提示；
  *   - 生成 10 种常规矩形/直条 + 拐角/L/J/T/S/Z 共 30 种形状，不生成 1/2 格与五格异形；
  *     任意档位所有形状权重都大于 0；
  *   - 各档位按概率生成“自然连锁手牌”：三块始终全部可用；发牌时优先选择在真实盘面上
@@ -18,7 +19,7 @@
  *   - 当前手牌与补牌都无法放置时游戏结束。
  */
 import { SHAPES, SHAPE_BY_ID, getShape } from './shapes.js';
-import { PRNG, hashSeed } from './rng.js';
+import { PRNG } from './rng.js';
 
 export const BOARD_SIZE = 8;
 export const CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
@@ -34,80 +35,20 @@ export const SWEEP_COOLDOWN_MOVES = 9;
 
 /**
  * 分数难度档位（按本局当前分数自动提升，不向玩家显示档位提示）。
- * - 形状权重倍率始终大于 0：任意档位下 30 种启用形状都有概率出现；
- * - `chainChance`：每次生成手牌/补牌时尝试构造“自然连锁手牌”的概率（各档均大于 0，逐档提高）；
- * - `sweepMax/sweepCooldown`：清风收尾门槛随档位收紧。
+ * 难度只由 `chainChance` 区分：每次生成手牌/补牌时尝试构造“自然连锁手牌”的概率。
+ * 8 个档位每 1000 分一档，从 8% 等距升到最高 85%；其余规则不随分数档位改变。
  */
-export const DIFFICULTY_TIERS = Object.freeze([
-  Object.freeze({
-    at: 0,
-    name: '轻松',
-    minMissing: 0,
-    easyFactor: 1,
-    awkwardFactor: 1,
-    largeFactor: 1,
-    sweepMax: SWEEP_CLEAR_MAX,
-    sweepCooldown: SWEEP_COOLDOWN_MOVES,
-    chainChance: 0.08,
-  }),
-  Object.freeze({
-    at: 1000,
-    name: '进阶',
-    minMissing: 2,
-    easyFactor: 0.88,
-    awkwardFactor: 1.1,
-    largeFactor: 1.05,
-    sweepMax: 6,
-    sweepCooldown: 10,
-    chainChance: 0.12,
-  }),
-  Object.freeze({
-    at: 1600,
-    name: '挑战',
-    minMissing: 3,
-    easyFactor: 0.76,
-    awkwardFactor: 1.2,
-    largeFactor: 1.1,
-    sweepMax: 5,
-    sweepCooldown: 11,
-    chainChance: 0.17,
-  }),
-  Object.freeze({
-    at: 2200,
-    name: '困难',
-    minMissing: 4,
-    easyFactor: 0.64,
-    awkwardFactor: 1.3,
-    largeFactor: 1.15,
-    sweepMax: 4,
-    sweepCooldown: 12,
-    chainChance: 0.23,
-  }),
-  Object.freeze({
-    at: 2800,
-    name: '高压',
-    minMissing: 5,
-    easyFactor: 0.52,
-    awkwardFactor: 1.4,
-    largeFactor: 1.2,
-    sweepMax: 3,
-    sweepCooldown: 13,
-    chainChance: 0.3,
-  }),
-  Object.freeze({
-    at: 3600,
-    name: '极限',
-    minMissing: 6,
-    easyFactor: 0.4,
-    awkwardFactor: 1.5,
-    largeFactor: 1.3,
-    sweepMax: 3,
-    sweepCooldown: 14,
-    chainChance: 0.4,
-  }),
-]);
+export const DIFFICULTY_TIERS = Object.freeze(
+  [0.08, 0.19, 0.3, 0.41, 0.52, 0.63, 0.74, 0.85].map((chainChance, index) =>
+    Object.freeze({
+      at: index * 1000,
+      name: `连锁 ${index + 1} 档`,
+      chainChance,
+    }),
+  ),
+);
 
-/** 按本局当前分数计算难度档位下标（0–5，异常分数回退到 0 档）。 */
+/** 按本局当前分数计算难度档位下标（0–7，异常分数回退到 0 档）。 */
 export function difficultyTierForScore(score = 0) {
   const value = Number(score);
   const safe = Number.isFinite(value) ? value : 0;
@@ -118,12 +59,9 @@ export function difficultyTierForScore(score = 0) {
   return tier;
 }
 
-/** 某档位的清风收尾规则；档位参数越界时夹到有效范围。 */
-export function sweepRuleForTier(tier = 0) {
-  const value = Number.isInteger(tier) ? tier : Math.trunc(Number(tier) || 0);
-  const index = Math.max(0, Math.min(DIFFICULTY_TIERS.length - 1, value));
-  const cfg = DIFFICULTY_TIERS[index];
-  return { max: cfg.sweepMax, cooldown: cfg.sweepCooldown };
+/** 清风收尾规则：所有分数档位保持一致，不参与难度定义。 */
+export function sweepRuleForTier() {
+  return { max: SWEEP_CLEAR_MAX, cooldown: SWEEP_COOLDOWN_MOVES };
 }
 
 /**
@@ -179,7 +117,7 @@ export function stageIndexFor(piecesPlaced = 0) {
   return idx;
 }
 
-/** 导出给测试与每日模式使用 */
+/** 导出给测试使用 */
 export { SHAPES, SHAPE_BY_ID };
 
 export function emptyBoard() {
@@ -553,13 +491,9 @@ export function trayOrderProfile(board, pieces) {
   };
 }
 
-export function dailySeedFor(dateKey) {
-  return hashSeed(`muxi-daily:${dateKey}`);
-}
-
 export class GameEngine {
   /**
-   * @param {{seed?: number, mode?: 'classic'|'daily'}} options
+   * @param {{seed?: number}} options
    * @param {object|null} snapshot 从 toJSON() 得到的快照
    */
   constructor(options = {}) {
@@ -567,16 +501,16 @@ export class GameEngine {
       this._load(options.snapshot);
       return;
     }
-    this._newGame(options.seed ?? (Date.now() >>> 0), options.mode ?? 'classic');
+    this._newGame(options.seed ?? (Date.now() >>> 0));
   }
 
   static fromJSON(snapshot) {
     return new GameEngine({ snapshot });
   }
 
-  _newGame(seed, mode) {
+  _newGame(seed) {
     this.seed = seed >>> 0;
-    this.mode = mode;
+    this.mode = 'classic';
     this.rng = new PRNG(this.seed);
     this.board = emptyBoard();
     this.pieces = [];
@@ -615,7 +549,7 @@ export class GameEngine {
       if (id !== null && !SHAPE_BY_ID[id]) throw new Error(`存档中有未知方块: ${id}`);
     }
     this.seed = (snapshot.seed ?? 1) >>> 0;
-    this.mode = snapshot.mode === 'daily' ? 'daily' : 'classic';
+    this.mode = 'classic';
     this.rng = PRNG.fromState(snapshot.rngState ?? this.seed);
     this.board = snapshot.board.map((v) => (Number.isFinite(v) && v > 0 ? Math.trunc(v) : 0));
     this.pieces = [...snapshot.pieces];
@@ -779,7 +713,7 @@ export class GameEngine {
     return board;
   }
 
-  _shapeWeights(occupancy, piecesPlaced = this.piecesPlaced, tier = this.difficultyTier) {
+  _shapeWeights(occupancy, piecesPlaced = this.piecesPlaced) {
     const pressure = Math.max(0, Math.min(1, (occupancy - 0.36) / 0.64));
     // v1.8：形状池为 30 种（常规 10 + 拐角/L/J/T/S/Z 20）；随机难度系数范围为 0.05–0.55。
     // 权重用于补齐槽位与旧接口；构造式补牌仍以可消线为第一优先。
@@ -797,11 +731,6 @@ export class GameEngine {
         ((piecesPlaced - hardenStart) / Math.max(10, 56 - hardenStart)) * (0.55 + difficulty * 0.45),
       ),
     );
-    const tierIndex = Math.max(
-      0,
-      Math.min(DIFFICULTY_TIERS.length - 1, Number.isFinite(tier) ? Math.trunc(tier) : 0),
-    );
-    const tierCfg = DIFFICULTY_TIERS[tierIndex];
     return SHAPES.map((s) => {
       const unlock = shapeUnlockFactor(s.id, piecesPlaced);
       if (unlock <= 0) return 0;
@@ -827,12 +756,6 @@ export class GameEngine {
         else if (s.area === 5) w *= 1 - 0.2 * pressure;
         else if (s.area === 3) w *= 1 + 0.22 * pressure;
         if (s.w >= 4 || s.h >= 4) w *= 1 - 0.25 * pressure;
-      }
-      if (tierIndex > 0) {
-        const kind = tierShapeKind(s);
-        if (kind === 'easy') w *= tierCfg.easyFactor;
-        else if (kind === 'awkward') w *= tierCfg.awkwardFactor;
-        else if (kind === 'large') w *= tierCfg.largeFactor;
       }
       return Math.max(w, 0.0001);
     });
@@ -1049,20 +972,14 @@ export class GameEngine {
    * 构造兜底：直接以“填满并消除某条行/列”为目标搜索最多三块已启用形状。
    * 每次只尝试覆盖目标线上某个空格，显著收窄分支；成功时返回实际可消线的 3 块。
    */
-  _constructClearableTray(occupiedMask, tier = this.difficultyTier) {
-    const tierIndex = Math.max(
-      0,
-      Math.min(DIFFICULTY_TIERS.length - 1, Number.isFinite(tier) ? Math.trunc(tier) : 0),
-    );
-    const tierCfg = DIFFICULTY_TIERS[tierIndex];
+  _constructClearableTray(occupiedMask) {
     const occupancy = countFilled(this.board) / CELL_COUNT;
-    const weights = this._shapeWeights(occupancy, this.piecesPlaced, tierIndex);
+    const weights = this._shapeWeights(occupancy, this.piecesPlaced);
     const active = [];
     for (let i = 0; i < SHAPES.length; i += 1) {
       if (weights[i] > 0) active.push({ id: SHAPES[i].id, w: weights[i] });
     }
     if (!active.length) return null;
-    const weightById = new Map(active.map((item) => [item.id, item.w]));
     const byCell = activePlacementsByCell();
     const targets = [];
     for (let l = 0; l < LINE_MASKS.length; l += 1) {
@@ -1071,15 +988,7 @@ export class GameEngine {
       if (missing > 0) targets.push({ lm, missing });
     }
     targets.sort((a, b) => a.missing - b.missing);
-    // 高档位优先尝试缺口更大的目标线，失败后再回退到其余线，保证仍然可消线。
-    const orderedTargets =
-      tierIndex > 0
-        ? [
-            ...targets.filter((t) => t.missing >= tierCfg.minMissing),
-            ...targets.filter((t) => t.missing < tierCfg.minMissing),
-          ]
-        : targets;
-    for (const { lm } of orderedTargets) {
+    for (const { lm } of targets) {
       let budget = 260;
       const picked = [];
       const search = (occ) => {
@@ -1090,20 +999,9 @@ export class GameEngine {
         if (cell < 0) return null;
         const candidates = byCell[cell];
         if (!candidates.length) return null;
-        // 档位 0 保留原有随机起点顺序；更高档位用加权首选 + 其余随机打乱。
-        const orderedCandidates =
-          tierIndex > 0
-            ? this._weightedFirstOrder(
-                candidates.map((c) => ({
-                  shapeId: c.shapeId,
-                  mask: c.mask,
-                  w: weightById.get(c.shapeId) ?? 0.0001,
-                })),
-              )
-            : null;
-        const offset = tierIndex > 0 ? 0 : this.rng.int(candidates.length);
+        const offset = this.rng.int(candidates.length);
         for (let step = 0; step < candidates.length; step += 1) {
-          const c = tierIndex > 0 ? orderedCandidates[step] : candidates[(offset + step) % candidates.length];
+          const c = candidates[(offset + step) % candidates.length];
           if (occ & c.mask) continue;
           const next = applyPieceOnMask(occ, c.mask);
           const usedCount = picked.length + 1;
