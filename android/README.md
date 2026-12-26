@@ -1,58 +1,38 @@
 # 木息方块 · Android 工程
 
-这是一个很薄的 Android WebView 壳，把 `game/dist/index.html` 装进 APK：
+这是一个很薄的 Android WebView 壳，把 `game/dist/index.html` 装进 APK。当前版本：`versionName 1.9.0` / `versionCode 10900`。
+
+## 托管构建（推荐）
+
+仓库的 GitHub Actions 工作流 `.github/workflows/android-apk.yml` 会在推送到 `main`、`release/**` 分支、推送 `v*` 标签或手动触发时构建签名 APK：
+
+- 网页版：`cd game && npm ci && npm run build`
+- Android：JDK 17、Android SDK platform 34、build-tools 34.0.0，运行 `./gradlew --no-daemon assembleRelease`
+- 构建机使用 runner 预装的 Android SDK，并在 job 内安装所需 platform/build-tools。
+- 签名材料以 GitHub Actions Secret 保存：`ANDROID_KEYSTORE_BASE64`（PKCS12 keystore 的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`。等价本地文件为被 `.gitignore` 忽略的 `keystore/muxi-release.jks` 与 `keystore.properties`。不要提交明文密钥。
+- 产物：`app/build/outputs/apk/release/app-release.apk`，工作流 artifact 名 `muxi-blocks-apk`。
+
+## 本地构建
+
+要求：JDK 17、Android SDK（platform 34、build-tools 34.0.0）。
 
 ```bash
-cd ../game && npm install && npm run build
+cd ../game && npm ci && npm run build
 cd ../android
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
-export ANDROID_HOME=/opt/android-sdk
-./gradlew --no-daemon -Pandroid.aapt2FromMavenOverride=/opt/android-tools/aapt2 assembleRelease
+./gradlew --no-daemon assembleRelease
 ```
 
-产物：`app/build/outputs/apk/release/app-release.apk`。
-
-## 要求
-
-- JDK 17
-- Android SDK：`platforms;android-34`、`build-tools;34.0.0`
-- Gradle wrapper 使用 8.7；AGP 8.5.2
-- minSdk 26（Android 8.0），targetSdk 34
-- 普通 x86_64 主机无需覆盖 AAPT2；本项目当前主机是 ARM64，Google Maven 只提供 x86_64 的 Linux AAPT2，所以通过 `/opt/android-tools/aapt2`（qemu-x86_64 wrapper）覆盖运行。包装脚本和 amd64 依赖只在构建机需要，不进入 APK。
+`syncWebAsset` 会在 `preBuild` 前把 `../game/dist/index.html` 复制到 `app/src/main/assets/index.html`，网页版与 APK 内置页面同源。
 
 ## 关键约定
 
-- `app/build.gradle` 中的 `syncWebAsset` 任务在 `preBuild` 前把 `../game/dist/index.html` 复制到 `app/src/main/assets/index.html`。更新游戏后重新构建即可，不需要手动复制。
 - `applicationId` 是 `com.muxiblocks.game`，应用名是“木息方块”。
-- 只申请了 `VIBRATE` 权限，没有网络权限；游戏完全离线。
-- 版本号由 `app/build.gradle` 的 `versionCode` / `versionName` 控制。当前：`10800` / `1.8.0`。
-- 返回键先派发 Escape 键关闭游戏内弹层，没有弹层再退出。
-- 固定竖屏；系统字体缩放被固定在 100%，避免棋盘布局被挤坏。
+- 只申请 `VIBRATE` 权限；没有网络、存储等权限，游戏完全离线。
+- 固定竖屏；系统字体缩放固定在 100%，避免棋盘布局被挤坏。
+- 最小 Android 8.0（API 26），targetSdk 34。
 
-## 签名
+## 签名说明
 
-release 构建使用 `keystore.properties` 里的本地侧载密钥：
-
-```properties
-storeFile=keystore/muxi-release.jks
-storePassword=...
-keyAlias=muxi
-keyPassword=...
-```
-
-这把钥匙用于侧载和覆盖升级，方便试玩；**如果要上 Google Play 或公开发行，请重新生成自己的 keystore 并妥善保管**。
-
-## 校验
-
-```bash
-/opt/android-sdk/build-tools/34.0.0/aapt2 dump badging \
-  app/build/outputs/apk/release/app-release.apk
-/opt/android-sdk/build-tools/34.0.0/apksigner verify --verbose \
-  app/build/outputs/apk/release/app-release.apk
-```
-
-当前产物（v1.8.0，90,471 字节）已复制到 `../release/muxi-blocks-v1.8.0.apk`，SHA-256 与网页/ZIP 一起记录在 `../release/SHA256SUMS.txt`；校验结果见 `../docs/test-evidence/android-apk.txt`。
-
-> 本机是 ARM64 主机，直接执行 build-tools 的 x86_64 原生工具会报格式错误；`aapt2` 走 `/opt/android-tools/aapt2` 的 qemu wrapper，`zipalign` 需要时用 `/usr/bin/qemu-x86_64-static` 运行。`apksigner` 是 Java 脚本，直接用 JDK 17 运行即可。
-
-更完整的说明、安装方式和取舍见 [`../docs/09-android-app.md`](../docs/09-android-app.md)。
+- v1.9.0 使用新的侧载 release key 签名，证书 SHA-256：`87:AA:31:B9:8D:28:8F:27:BB:FA:13:F7:1D:F5:D1:12:7C:F0:F5:73:A7:85:9C:63:5F:9C:D8:E8:A7:B2:06:4C`。
+- v1.8.0 APK 的旧证书不同（SHA-256 `6fbfabbe265c93b443fb4e71551191aa76febe33d0960b31eb4026a1166106c8`），因此 v1.9.0 不能直接覆盖 v1.8.0；请先卸载旧版，再安装新版（卸载会清除应用内本地存档）。后续版本请继续使用同一 v1.9 keystore 才能直接覆盖升级。
+- 当前 keystore 与本机 `keystore.properties` 均被 `.gitignore` 排除；GitHub Actions 使用仓库 Secrets，不要把密钥或密码提交到仓库。
